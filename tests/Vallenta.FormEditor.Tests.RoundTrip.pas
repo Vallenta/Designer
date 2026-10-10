@@ -24,8 +24,8 @@ uses
   DUnitX.TestFramework;
 
 type
-  // Byte identity of a load-then-save for each fixture, and the refusal of a
-  // form whose ancestor cannot be resolved.
+  // Byte identity of a load-then-save for each fixture, the refusal of a form
+  // whose ancestor cannot be resolved, and the classes a data module loads.
   [TestFixture]
   TRoundTripTests = class
   public
@@ -58,6 +58,11 @@ type
 
     [Test]
     procedure AFormBuiltOnAnotherFormRefusesToLoad;
+
+    // Asserts that a data module's action list and image list load as their
+    // registered VCL classes rather than as preserved placeholders.
+    [Test]
+    procedure ADataModuleLoadsItsActionListAndImageList;
   end;
 
 implementation
@@ -73,6 +78,10 @@ const
   // declares, and the text its refusal must contain.
   RefusedFixture = 'inherited_form.dfm';
   RefusedBecause = 'built on another form';
+  // Data module holding a TActionList and a TImageList, and the text of the
+  // log line reporting a class that streams as a placeholder.
+  ListsFixture = 'datamodule_lists.dfm';
+  NotRegistered = 'is not registered';
 
 function Reported(const AVerdict: string; ALog: TDesignLog): string;
 var
@@ -118,6 +127,27 @@ begin
     end;
     Assert.Contains(Refusal, RefusedBecause,
       Reported('the load was expected to refuse the file and say why', Log));
+  finally
+    Log.Free;
+  end;
+end;
+
+procedure TRoundTripTests.ADataModuleLoadsItsActionListAndImageList;
+var
+  Log: TDesignLog;
+  Verdict, Unregistered: string;
+  I: Integer;
+begin
+  BeginDesignerSession;
+  Log := TDesignLog.Create;
+  try
+    RoundTripDfm(FixtureFile(ListsFixture), Log, Verdict);
+    Unregistered := '';
+    for I := 0 to Log.Count - 1 do
+      if Pos(NotRegistered, Log[I].Text) > 0 then
+        Unregistered := Unregistered + sLineBreak + '      ' + Log[I].Text;
+    Assert.IsEmpty(Unregistered,
+      Reported('classes loaded as placeholders:' + Unregistered, Log));
   finally
     Log.Free;
   end;

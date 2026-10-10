@@ -624,8 +624,9 @@ begin
     @CaptureDesignNotificationRemoval, 'design notification removal');
 end;
 
-// Loading a package or one of its dependencies overwrites hooks and the
-// active class group; both must be restored before anything registers again.
+// Loading a package or one of its dependencies, and running its Register
+// procedures, can overwrite hooks and the active class group; both must be
+// restored before anything registers or streams again.
 procedure RestoreHooksAfterLoad(const AWhat: string);
 var
   Displaced: string;
@@ -1174,6 +1175,8 @@ begin
         LogEntry(lsInfo, '  loaded dependencies: ' + string.Join(', ', Names));
       LogPackageInfo(Packages[Index].Module);
       CallRegisterProcs(Index);
+      RestoreHooksAfterLoad(Format('the Register procedures of %s',
+        [ExtractFileName(ACandidate.Path)]));
       RegisterStreamableClasses(Index, Brought);
       IconCount := HarvestIcons(ACandidate.Path);
       if IconCount > 0 then
