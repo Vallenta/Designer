@@ -31,11 +31,14 @@ type
     FDragging: Boolean;
     FAnchor: TPoint;
     FOrigin: TPoint;
-    FDragged: TComponent;
+    FGroup: TArray<TComponent>;
+    FGroupOrigins: TArray<TPoint>;
     FMarqueePending: Boolean;
     FMarqueeShown: Boolean;
     FMarquee: TRect;
     function DraggedTo(X, Y: Integer): TPoint;
+    function GroupOffset(X, Y: Integer): TPoint;
+    procedure PlaceGroup(const AOffset: TPoint);
     function BeyondThreshold(X, Y: Integer): Boolean;
     procedure AbandonDrag;
     procedure InvalidateMarquee;
@@ -133,7 +136,8 @@ procedure TIconSurface.AbandonDrag;
 begin
   FDragPending := False;
   FDragging := False;
-  FDragged := nil;
+  FGroup := nil;
+  FGroupOrigins := nil;
   if FMarqueeShown then
     InvalidateMarquee;
   FMarqueePending := False;
@@ -185,6 +189,31 @@ begin
     FDesigner.Snap(FOrigin.Y + Y - FAnchor.Y));
 end;
 
+// The snapped offset of the pressed tile, reduced so that no tile of the
+// group gets a negative position and the group keeps its shape.
+function TIconSurface.GroupOffset(X, Y: Integer): TPoint;
+var
+  Origin: TPoint;
+begin
+  Result := DraggedTo(X, Y) - FOrigin;
+  for Origin in FGroupOrigins do
+  begin
+    Result.X := Max(Result.X, -Origin.X);
+    Result.Y := Max(Result.Y, -Origin.Y);
+  end;
+end;
+
+// Sets the positions directly rather than through the designer's MoveTile: a
+// drag in progress must not mark the document modified.
+procedure TIconSurface.PlaceGroup(const AOffset: TPoint);
+var
+  I: Integer;
+begin
+  for I := 0 to High(FGroup) do
+    SetTilePosition(FGroup[I], FGroupOrigins[I].X + AOffset.X,
+      FGroupOrigins[I].Y + AOffset.Y);
+end;
+
 function TIconSurface.BeyondThreshold(X, Y: Integer): Boolean;
 begin
   Result := (Abs(X - FAnchor.X) >= DragThreshold) or
@@ -194,7 +223,7 @@ end;
 procedure TIconSurface.MouseDown(Button: TMouseButton; Shift: TShiftState;
   X, Y: Integer);
 var
-  Target: TComponent;
+  Target, Instance: TComponent;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if FDesigner = nil then
@@ -229,25 +258,33 @@ begin
     FDesigner.ToggleSelection(Target);
     Exit;
   end;
-  FDesigner.SelectComponent(Target);
+  if FDesigner.IsSelected(Target) then
+    FDesigner.MakePrimary(Target)
+  else
+    FDesigner.SelectComponent(Target);
   if Target = nil then
   begin
     FMarqueePending := True;
     FAnchor := Point(X, Y);
     Exit;
   end;
-  FDragged := Target;
   FDragPending := True;
   // ExternalGesture keeps GestureInFlight true for a drag the designer does
   // not run itself, blocking undo, redo and snapshot capture until MouseUp.
   FDesigner.ExternalGesture := True;
   FAnchor := Point(X, Y);
   FOrigin := TilePosition(Target);
+  FGroup := nil;
+  FGroupOrigins := nil;
+  for Instance in FDesigner.SelectedInstances do
+    if Instance <> FDesigner.Root then
+    begin
+      FGroup := FGroup + [Instance];
+      FGroupOrigins := FGroupOrigins + [TilePosition(Instance)];
+    end;
 end;
 
 procedure TIconSurface.MouseMove(Shift: TShiftState; X, Y: Integer);
-var
-  Position: TPoint;
 begin
   inherited MouseMove(Shift, X, Y);
   UpdateCursor;
@@ -271,18 +308,18 @@ begin
       Exit;
     FDragging := True;
   end;
-  // SetTilePosition rather than the designer's MoveTile: a drag in progress
-  // must not mark the document modified.
-  Position := DraggedTo(X, Y);
-  SetTilePosition(FDragged, Position.X, Position.Y);
+  PlaceGroup(GroupOffset(X, Y));
   Invalidate;
 end;
 
 procedure TIconSurface.MouseUp(Button: TMouseButton; Shift: TShiftState;
   X, Y: Integer);
 var
-  Position, Origin: TPoint;
-  Dropped: TComponent;
+  Offset: TPoint;
+  Group: TArray<TComponent>;
+  Origins: TArray<TPoint>;
+  I: Integer;
+  Moved: Boolean;
 begin
   inherited MouseUp(Button, Shift, X, Y);
   if (Button = mbLeft) and FMarqueePending then
@@ -311,17 +348,22 @@ begin
     AbandonDrag;
     Exit;
   end;
-  Position := DraggedTo(X, Y);
-  Origin := FOrigin;
-  Dropped := FDragged;
+  Offset := GroupOffset(X, Y);
+  // PushUndo snapshots the document as it stands, so the tiles are restored
+  // to their pre-drag positions before the entry is recorded.
+  PlaceGroup(Point(0, 0));
+  Group := FGroup;
+  Origins := FGroupOrigins;
   AbandonDrag;
-  if Position = Origin then
+  if Offset = Point(0, 0) then
     Exit;
-  // PushUndo snapshots the document as it stands, so the tile is restored to
-  // its pre-drag position before the entry is recorded.
-  SetTilePosition(Dropped, Origin.X, Origin.Y);
   FDesigner.PushUndo(uoMove);
-  if not FDesigner.MoveTile(Dropped, Position.X, Position.Y) then
+  Moved := False;
+  for I := 0 to High(Group) do
+    if FDesigner.MoveTile(Group[I], Origins[I].X + Offset.X,
+      Origins[I].Y + Offset.Y) then
+      Moved := True;
+  if not Moved then
     FDesigner.DropUndo;
 end;
 
@@ -338,7 +380,7 @@ begin
     vkEscape:
       if FDragging then
       begin
-        SetTilePosition(FDragged, FOrigin.X, FOrigin.Y);
+        PlaceGroup(Point(0, 0));
         AbandonDrag;
         Invalidate;
       end

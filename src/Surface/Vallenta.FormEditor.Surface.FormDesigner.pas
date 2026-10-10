@@ -269,7 +269,6 @@ type
     procedure EndDrag;
     function HandleKeyDown(CharCode: Word): Boolean;
     procedure SelectParent;
-    procedure MakePrimary(AComponent: TComponent);
     procedure BeginMarquee;
     procedure CommitMarquee;
     function ComputeMarqueeRect(const CursorPos: TPoint): TRect;
@@ -405,6 +404,9 @@ type
     // Adds AComponent to the selection or removes it; an added one becomes the
     // primary. The root never joins a group.
     procedure ToggleSelection(AComponent: TComponent);
+    // Makes AComponent the primary and keeps the rest of the selection; a
+    // component outside the selection is ignored.
+    procedure MakePrimary(AComponent: TComponent);
     // Replaces the selection; the last entry becomes the primary and an empty
     // array selects the root.
     procedure SelectMany(const AComponents: TArray<TComponent>);

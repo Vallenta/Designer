@@ -53,6 +53,10 @@ type
     // selects every tile the rectangle touches.
     [Test]
     procedure AMarqueeOnADataModuleSelectsTheTilesItTouches;
+    // A drag started on one tile of a group moves every selected tile by the
+    // same offset and keeps the group selected.
+    [Test]
+    procedure AGroupDragOnADataModuleMovesEverySelectedTile;
   end;
 
 implementation
@@ -417,77 +421,129 @@ begin
   end;
 end;
 
-// Each message is preceded by the system cursor moved to its point, as a
-// physical drag delivers both.
-procedure TDesignHitTestTests.AMarqueeOnADataModuleSelectsTheTilesItTouches;
-const
-  Steps = 10;
-var
-  Log: TDesignLog;
-  Document: TDesignDocument;
-  Designer: TFormDesigner;
-  Host: TForm;
-  Surface: TIconSurface;
-  First, Second: TComponent;
-  Start, Finish, Spot, OnScreen, Saved: TPoint;
-  I: Integer;
+type
+  // A data module with two timer tiles on an icon surface in a shown window.
+  TIconSession = record
+    Log: TDesignLog;
+    Document: TDesignDocument;
+    Designer: TFormDesigner;
+    Host: TForm;
+    Surface: TIconSurface;
+    First, Second: TComponent;
+    Saved: TPoint;
+    procedure Build;
+    procedure Release;
+    // Presses at AFrom, moves to ATo in steps with the left button held and
+    // releases there. Each message is preceded by the system cursor moved to
+    // its point, as a physical drag delivers both.
+    procedure Drag(const AFrom, ATo: TPoint);
+  end;
+
+procedure TIconSession.Build;
 begin
-  Log := TDesignLog.Create;
-  Document := CreateDesignDocument(drDataModule);
+  Log := nil;
+  Document := Default(TDesignDocument);
   Designer := nil;
   Host := nil;
   Surface := nil;
   GetCursorPos(Saved);
-  try
-    EnterDesignMode(Document.Root);
-    First := TTimer.Create(Document.Root);
-    First.Name := 'FirstClock';
-    First.DesignInfo := MakeLong(48, 32);
-    Second := TTimer.Create(Document.Root);
-    Second.Name := 'SecondClock';
-    Second.DesignInfo := MakeLong(144, 32);
-    Designer := TFormDesigner.Create(nil, Document.Root, Log);
-    Host := TForm.CreateNew(nil);
-    Host.SetBounds(0, 0, 800, 600);
-    Surface := TIconSurface.Create(Host);
-    Surface.Parent := Host;
-    Surface.SizeFor(TDataModule(Document.Root));
-    Surface.Attach(Designer);
-    Designer.BeginEditing;
-    Host.Show;
-    Start := Point(20, 120);
-    Finish := Point(200, 40);
-    Assert.IsNull(TileAt(Document.Root, Start),
-      'the drag does not start on empty background');
-    Assert.AreSame(First, TileAt(Document.Root, Point(52, 36)),
-      'the first tile is not where the test aims');
-    Assert.AreSame(Second, TileAt(Document.Root, Point(148, 36)),
-      'the second tile is not where the test aims');
-    OnScreen := Surface.ClientToScreen(Start);
-    SetCursorPos(OnScreen.X, OnScreen.Y);
-    Surface.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(Start.X, Start.Y));
-    for I := 1 to Steps do
-    begin
-      Spot.X := Start.X + (Finish.X - Start.X) * I div Steps;
-      Spot.Y := Start.Y + (Finish.Y - Start.Y) * I div Steps;
-      OnScreen := Surface.ClientToScreen(Spot);
-      SetCursorPos(OnScreen.X, OnScreen.Y);
-      Surface.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(Spot.X, Spot.Y));
-    end;
-    Surface.Perform(WM_LBUTTONUP, 0, MakeLParam(Finish.X, Finish.Y));
-    Assert.IsTrue(Designer.IsSelected(First),
-      'the first tile touched by the rectangle is not selected');
-    Assert.IsTrue(Designer.IsSelected(Second),
-      'the second tile touched by the rectangle is not selected');
-    Assert.AreEqual(2, Designer.SelectionCount, 'selection count');
-  finally
-    SetCursorPos(Saved.X, Saved.Y);
-    if Surface <> nil then
-      Surface.Attach(nil);
-    Host.Free;
-    Designer.Free;
+  Log := TDesignLog.Create;
+  Document := CreateDesignDocument(drDataModule);
+  EnterDesignMode(Document.Root);
+  First := TTimer.Create(Document.Root);
+  First.Name := 'FirstClock';
+  First.DesignInfo := MakeLong(48, 32);
+  Second := TTimer.Create(Document.Root);
+  Second.Name := 'SecondClock';
+  Second.DesignInfo := MakeLong(144, 32);
+  Designer := TFormDesigner.Create(nil, Document.Root, Log);
+  Host := TForm.CreateNew(nil);
+  Host.SetBounds(0, 0, 800, 600);
+  Surface := TIconSurface.Create(Host);
+  Surface.Parent := Host;
+  Surface.SizeFor(TDataModule(Document.Root));
+  Surface.Attach(Designer);
+  Designer.BeginEditing;
+  Host.Show;
+end;
+
+procedure TIconSession.Release;
+begin
+  SetCursorPos(Saved.X, Saved.Y);
+  if Surface <> nil then
+    Surface.Attach(nil);
+  FreeAndNil(Host);
+  FreeAndNil(Designer);
+  if Document.Root <> nil then
     FreeDesignDocument(Document);
-    Log.Free;
+  FreeAndNil(Log);
+end;
+
+procedure TIconSession.Drag(const AFrom, ATo: TPoint);
+const
+  Steps = 10;
+var
+  Spot, OnScreen: TPoint;
+  I: Integer;
+begin
+  OnScreen := Surface.ClientToScreen(AFrom);
+  SetCursorPos(OnScreen.X, OnScreen.Y);
+  Surface.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(AFrom.X, AFrom.Y));
+  for I := 1 to Steps do
+  begin
+    Spot.X := AFrom.X + (ATo.X - AFrom.X) * I div Steps;
+    Spot.Y := AFrom.Y + (ATo.Y - AFrom.Y) * I div Steps;
+    OnScreen := Surface.ClientToScreen(Spot);
+    SetCursorPos(OnScreen.X, OnScreen.Y);
+    Surface.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(Spot.X, Spot.Y));
+  end;
+  Surface.Perform(WM_LBUTTONUP, 0, MakeLParam(ATo.X, ATo.Y));
+end;
+
+procedure TDesignHitTestTests.AMarqueeOnADataModuleSelectsTheTilesItTouches;
+var
+  Session: TIconSession;
+  Start: TPoint;
+begin
+  Session.Build;
+  try
+    Start := Point(20, 120);
+    Assert.IsNull(TileAt(Session.Document.Root, Start),
+      'the drag does not start on empty background');
+    Assert.AreSame(Session.First, TileAt(Session.Document.Root, Point(52, 36)),
+      'the first tile is not where the test aims');
+    Assert.AreSame(Session.Second, TileAt(Session.Document.Root, Point(148, 36)),
+      'the second tile is not where the test aims');
+    Session.Drag(Start, Point(200, 40));
+    Assert.IsTrue(Session.Designer.IsSelected(Session.First),
+      'the first tile touched by the rectangle is not selected');
+    Assert.IsTrue(Session.Designer.IsSelected(Session.Second),
+      'the second tile touched by the rectangle is not selected');
+    Assert.AreEqual(2, Session.Designer.SelectionCount, 'selection count');
+  finally
+    Session.Release;
+  end;
+end;
+
+// The offset is a multiple of the grid, so the snapped positions are exact.
+procedure TDesignHitTestTests.AGroupDragOnADataModuleMovesEverySelectedTile;
+var
+  Session: TIconSession;
+begin
+  Session.Build;
+  try
+    Session.Designer.SelectMany([Session.First, Session.Second]);
+    Assert.AreSame(Session.First, TileAt(Session.Document.Root, Point(52, 36)),
+      'the first tile is not where the test aims');
+    Session.Drag(Point(52, 36), Point(52 + 48, 36 + 24));
+    Assert.AreEqual(2, Session.Designer.SelectionCount,
+      'the drag did not keep the group selected');
+    Assert.AreEqual<TPoint>(Point(96, 56), TilePosition(Session.First),
+      'the pressed tile did not move by the drag offset');
+    Assert.AreEqual<TPoint>(Point(192, 56), TilePosition(Session.Second),
+      'the other selected tile did not move with the pressed one');
+  finally
+    Session.Release;
   end;
 end;
 
