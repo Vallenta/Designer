@@ -32,8 +32,14 @@ type
     FAnchor: TPoint;
     FOrigin: TPoint;
     FDragged: TComponent;
+    FMarqueePending: Boolean;
+    FMarqueeShown: Boolean;
+    FMarquee: TRect;
     function DraggedTo(X, Y: Integer): TPoint;
+    function BeyondThreshold(X, Y: Integer): Boolean;
     procedure AbandonDrag;
+    procedure InvalidateMarquee;
+    procedure CommitMarquee;
     procedure UpdateCursor;
   protected
     procedure Paint; override;
@@ -119,6 +125,8 @@ begin
   if FDesigner <> nil then
     PaintTiles(Canvas, FDesigner.Root, FDesigner.SelectedInstances,
       FDesigner.IconProvider);
+  if FMarqueeShown then
+    Canvas.DrawFocusRect(FMarquee);
 end;
 
 procedure TIconSurface.AbandonDrag;
@@ -126,8 +134,37 @@ begin
   FDragPending := False;
   FDragging := False;
   FDragged := nil;
+  if FMarqueeShown then
+    InvalidateMarquee;
+  FMarqueePending := False;
+  FMarqueeShown := False;
   if FDesigner <> nil then
     FDesigner.ExternalGesture := False;
+end;
+
+procedure TIconSurface.InvalidateMarquee;
+begin
+  if HandleAllocated then
+    InvalidateRect(Handle, @FMarquee, False);
+end;
+
+// Selects the tiles whose glyph the rectangle touches, the rule of the
+// marquee on a form; none selects the root.
+procedure TIconSurface.CommitMarquee;
+var
+  I: Integer;
+  Component: TComponent;
+  Hits: TArray<TComponent>;
+begin
+  Hits := nil;
+  for I := 0 to FDesigner.Root.ComponentCount - 1 do
+  begin
+    Component := FDesigner.Root.Components[I];
+    if IsNonVisual(Component) and
+      FMarquee.IntersectsWith(TileGlyphBounds(Component)) then
+      Hits := Hits + [Component];
+  end;
+  FDesigner.SelectMany(Hits);
 end;
 
 procedure TIconSurface.UpdateCursor;
@@ -146,6 +183,12 @@ function TIconSurface.DraggedTo(X, Y: Integer): TPoint;
 begin
   Result := Point(FDesigner.Snap(FOrigin.X + X - FAnchor.X),
     FDesigner.Snap(FOrigin.Y + Y - FAnchor.Y));
+end;
+
+function TIconSurface.BeyondThreshold(X, Y: Integer): Boolean;
+begin
+  Result := (Abs(X - FAnchor.X) >= DragThreshold) or
+    (Abs(Y - FAnchor.Y) >= DragThreshold);
 end;
 
 procedure TIconSurface.MouseDown(Button: TMouseButton; Shift: TShiftState;
@@ -188,7 +231,11 @@ begin
   end;
   FDesigner.SelectComponent(Target);
   if Target = nil then
+  begin
+    FMarqueePending := True;
+    FAnchor := Point(X, Y);
     Exit;
+  end;
   FDragged := Target;
   FDragPending := True;
   // ExternalGesture keeps GestureInFlight true for a drag the designer does
@@ -204,12 +251,23 @@ var
 begin
   inherited MouseMove(Shift, X, Y);
   UpdateCursor;
+  if FMarqueePending then
+  begin
+    if FMarqueeShown then
+      InvalidateMarquee
+    else if BeyondThreshold(X, Y) then
+      FMarqueeShown := True
+    else
+      Exit;
+    FMarquee := TRect.Create(FAnchor, Point(X, Y), True);
+    InvalidateMarquee;
+    Exit;
+  end;
   if not FDragPending then
     Exit;
   if not FDragging then
   begin
-    if (Abs(X - FAnchor.X) < DragThreshold) and
-       (Abs(Y - FAnchor.Y) < DragThreshold) then
+    if not BeyondThreshold(X, Y) then
       Exit;
     FDragging := True;
   end;
@@ -227,6 +285,13 @@ var
   Dropped: TComponent;
 begin
   inherited MouseUp(Button, Shift, X, Y);
+  if (Button = mbLeft) and FMarqueePending then
+  begin
+    if FMarqueeShown then
+      CommitMarquee;
+    AbandonDrag;
+    Exit;
+  end;
   if Button = mbRight then
   begin
     AbandonDrag;
@@ -277,6 +342,8 @@ begin
         AbandonDrag;
         Invalidate;
       end
+      else if FMarqueeShown then
+        AbandonDrag
       else if FDesigner.ArmedItem <> nil then
       begin
         FDesigner.DisarmCreation;

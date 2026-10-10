@@ -10,7 +10,8 @@ unit Vallenta.FormEditor.Tests.DesignHitTest;
 // takes for the designer, which are left to the control because it answers
 // CM_DESIGNHITTEST nonzero or holds the mouse capture, and which component
 // a click resolves to. Also covers the parent of the selection chrome, the
-// load-time Modified report and the read-only guard.
+// load-time Modified report, the read-only guard, and the marquee on a data
+// module's icon surface.
 //
 // ClickTarget resolves a click from the cursor position, so the tests that
 // pin geometry-based hit testing move the system cursor and restore it
@@ -48,6 +49,10 @@ type
     procedure AModifiedDuringTheLoadIsNotAnEdit;
     [Test]
     procedure AGuardedDesignerTakesNoEdits;
+    // A drag from the empty background of a data module's icon surface
+    // selects every tile the rectangle touches.
+    [Test]
+    procedure AMarqueeOnADataModuleSelectsTheTilesItTouches;
   end;
 
 implementation
@@ -68,6 +73,7 @@ uses
   Vallenta.FormEditor.Streaming.Loader,
   Vallenta.FormEditor.Surface.Tiles,
   Vallenta.FormEditor.Surface.TileLayer,
+  Vallenta.FormEditor.Surface.IconCanvas,
   Vallenta.FormEditor.Surface.FormDesigner;
 
 type
@@ -408,6 +414,80 @@ begin
     end;
   finally
     Session.Release;
+  end;
+end;
+
+// Each message is preceded by the system cursor moved to its point, as a
+// physical drag delivers both.
+procedure TDesignHitTestTests.AMarqueeOnADataModuleSelectsTheTilesItTouches;
+const
+  Steps = 10;
+var
+  Log: TDesignLog;
+  Document: TDesignDocument;
+  Designer: TFormDesigner;
+  Host: TForm;
+  Surface: TIconSurface;
+  First, Second: TComponent;
+  Start, Finish, Spot, OnScreen, Saved: TPoint;
+  I: Integer;
+begin
+  Log := TDesignLog.Create;
+  Document := CreateDesignDocument(drDataModule);
+  Designer := nil;
+  Host := nil;
+  Surface := nil;
+  GetCursorPos(Saved);
+  try
+    EnterDesignMode(Document.Root);
+    First := TTimer.Create(Document.Root);
+    First.Name := 'FirstClock';
+    First.DesignInfo := MakeLong(48, 32);
+    Second := TTimer.Create(Document.Root);
+    Second.Name := 'SecondClock';
+    Second.DesignInfo := MakeLong(144, 32);
+    Designer := TFormDesigner.Create(nil, Document.Root, Log);
+    Host := TForm.CreateNew(nil);
+    Host.SetBounds(0, 0, 800, 600);
+    Surface := TIconSurface.Create(Host);
+    Surface.Parent := Host;
+    Surface.SizeFor(TDataModule(Document.Root));
+    Surface.Attach(Designer);
+    Designer.BeginEditing;
+    Host.Show;
+    Start := Point(20, 120);
+    Finish := Point(200, 40);
+    Assert.IsNull(TileAt(Document.Root, Start),
+      'the drag does not start on empty background');
+    Assert.AreSame(First, TileAt(Document.Root, Point(52, 36)),
+      'the first tile is not where the test aims');
+    Assert.AreSame(Second, TileAt(Document.Root, Point(148, 36)),
+      'the second tile is not where the test aims');
+    OnScreen := Surface.ClientToScreen(Start);
+    SetCursorPos(OnScreen.X, OnScreen.Y);
+    Surface.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(Start.X, Start.Y));
+    for I := 1 to Steps do
+    begin
+      Spot.X := Start.X + (Finish.X - Start.X) * I div Steps;
+      Spot.Y := Start.Y + (Finish.Y - Start.Y) * I div Steps;
+      OnScreen := Surface.ClientToScreen(Spot);
+      SetCursorPos(OnScreen.X, OnScreen.Y);
+      Surface.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(Spot.X, Spot.Y));
+    end;
+    Surface.Perform(WM_LBUTTONUP, 0, MakeLParam(Finish.X, Finish.Y));
+    Assert.IsTrue(Designer.IsSelected(First),
+      'the first tile touched by the rectangle is not selected');
+    Assert.IsTrue(Designer.IsSelected(Second),
+      'the second tile touched by the rectangle is not selected');
+    Assert.AreEqual(2, Designer.SelectionCount, 'selection count');
+  finally
+    SetCursorPos(Saved.X, Saved.Y);
+    if Surface <> nil then
+      Surface.Attach(nil);
+    Host.Free;
+    Designer.Free;
+    FreeDesignDocument(Document);
+    Log.Free;
   end;
 end;
 
