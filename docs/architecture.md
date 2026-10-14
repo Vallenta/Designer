@@ -59,10 +59,9 @@ code is the result, and counting `Success.` lines is the cross-check. Two
 duplicate-class report.
 
 **The suite does not link the whole program.** `Shell.Core`, `Shell.MainWindow`,
-`Shell.RecoveryDialog`, `Shell.AlignPalette`, `Palette.Frame` and
-`Palette.Buttons` are compiled only by the product build. A passing suite
-reports nothing about those six units; they are covered by running the
-program.
+`Shell.AlignPalette`, `Palette.Frame` and `Palette.Buttons` are compiled only
+by the product build. A passing suite reports nothing about those five units;
+they are covered by running the program.
 
 ## Release Selection
 
@@ -260,10 +259,11 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Shell.MessagesFrame` + `.dfm` | The severity-colored message list over two logs: the session log first and marked as such, then this document's, so a window opened later still shows what the packages reported at startup. The rows are held by the frame and the list box is virtual, so a rebuild sends one message regardless of the session log's size, and the last row is selected once per burst of entries rather than per entry |
 | `Shell.RecoveryDialog` | The documents an earlier session left unsaved, offered one row at a time. Built in code, and the one dialog here that is not OK/Cancel |
 | `Shell.AlignDialogs` | The align, same-size, tab-order and creation-order dialogs, built in code rather than from form resources |
+| `Shell.DialogScaling` | Scaling, placement and text measurement for the dialogs built in code: the monitor showing a dialog, the form scaled to its DPI, centering, the fit into a work area, and the height of wrapped text |
 | `Shell.AlignPalette` | `TAlignPalette`, the alignment bar above the design surface: one drawn button opening a menu of the ten align actions, each entry carrying a glyph and a caption, and at its right end a combo box of the installed VCL styles. The glyphs are drawn from geometry into an image list rather than loaded from bitmaps, so they stay sharp at any DPI and the program ships no artwork for them. The button is drawn rather than being a `TButton`, which would take the keyboard focus off the design surface; the combo box changes the style only through its open list and hands the focus back when the list closes. The strip holds no designer reference; a chosen entry raises `OnAlign`, a chosen style `OnStyleChosen`, and the window carries out both |
 | `Shell.Styles` | The VCL style of the designer's own windows: the styles the release installs, the choice kept for the release, the switch between them, the style applied at startup, whose warnings reach the session log once the core exists, and `KeepEraseOffScreen`, which keeps a pane control's background erase in its paint buffer |
 | `Shell.Layout` | `TLayoutStore` and `TDialogLayoutStore`: pane sizes, window size and resizable dialog geometry, as registry values under one key of this release. Sizes record the DPI they were measured at and are rescaled to the DPI they are read for |
-| `Shell.SplashWindow` + `.dfm` | `TSplashForm`, the start-up window: backdrop and mark as pictures the form resource carries, status line and progress bar as controls over them. Shown only by a start that becomes the core, driven from the `.dpr` and from the package load's progress, and closed before the message loop |
+| `Shell.SplashWindow` + `.dfm` | `TSplashForm`, the start-up window: backdrop and mark as pictures the form resource carries, status line and progress bar as controls over them. Shown only by a start that becomes the core, driven from the `.dpr` and from the package load's progress, and closed before the message loop. The form scales with its monitor like the program's other windows, and the 800 x 470 backdrop is stretched with it |
 
 ### `tests` — the DUnitX suite, flat in one directory
 
@@ -292,6 +292,8 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.ClassIndex` | Resolution of a class name to a form file and a unit when the search path holds several candidates: selection by the units in scope, a unit read from the search path when none is beside the form file, a plain ancestor without any unit classified from its own properties, `ReadUnitDeclaration` past comments, directives, strings and `in` paths, a directory listed twice kept once, a header read again after its file changed, a choice decided by no unit reported once, and a module's file selected by a unit in scope |
 | `Tests.ZOrder` | `RestackSelection` and `CanRestackSelection`: to front, to back, a group step, a step that moves nothing, a guarded document, the root, and undo and redo. Z-order is an index among siblings that no property records, so every case reads a saved file |
 | `Tests.Align` | `AlignSelection`, `SizeSelection` and the predicates: each action against the extent the selection spans and not against the control selected last, what an `Align` property and a foreign container make the command refuse, the aligned control as a fixed edge of the extent, a run that writes nothing, a guarded document, one undo step for the group, the same rule under a nudge, what each action demands of the selection, and that a new selection and the guard both say the commands changed |
+| `Tests.OrderDialog` | The tab order and creation order dialog, built at a given DPI and never shown: the description shown in full from 96 to 192 DPI, a dialog larger than the work area fitted into it, the layout at a DPI matching the 96 DPI layout scaled, a resize stretching the list with the buttons kept in their corners, a size set in code not counted as a resize by the user, and the reorder performed by a drag: kept on a drop, whose leave notification the list accepts, taken back on a cancel, refused for an entry of another control, and left in place when the mouse leaves the list |
+| `Tests.Dialogs` | The package manager and recovery dialogs, built at a given DPI and never shown: the note shown in full from 96 to 192 DPI and, in the package manager, at its narrowest width, with the rows above and below it kept in order; the buttons, list and columns at a DPI matching the 96 DPI layout scaled; a stored package manager layout read back unchanged; and every recovery row selected to begin with |
 | `Tests.Guides` | The segments `AlignmentGuides` computes, the offsets `PullToGuides` reports, the keys that arm the guide lines through `IsDesignMsg`, and the edge of another control, in any container, a move drops on against the grid. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.Tiles` | `IsNonVisual`, `TileAt` and `PaintDesignBackground`: which components of a root are drawn as tiles, a component written by a parent staying untiled before it has a parent, which tile a point hits, and where the grid dots land, also under a window or viewport origin moved the way a control's request for its parent's background moves it |
 | `Tests.DesignHitTest` | Which messages `IsDesignMsg` consumes and which are left to the control, which component a click resolves to, the parent of the selection chrome, the load-time `Modified` report, and the read-only guard. Moves the system cursor, so an interactive desktop session is required |
@@ -398,6 +400,7 @@ Nothing here writes the IDE's own keys.
 | `Layout` | Pane widths and heights, window size and maximized state, and the `PPI` they were measured at |
 | `Appearance` | `Style` — the file name of the chosen style, without a directory, or an empty string for the system style. Absent until a style is chosen |
 | `PackagesDialog` | Size and column widths of the package manager dialog |
+| `OrderDialog` | Size of the tab order and creation order dialog |
 | `Recovery` | `IntervalSeconds` — seconds between recovery copies. 30 when unset, 0 disables the journal, any other value is raised to at least 5 |
 
 ## The Resident Core (`Shell.Core`)
@@ -971,6 +974,14 @@ positions in turn produces the list as given only while that list is every
 windowed child there is, and the stand-in for a preserved component is one of
 them; it holds the slot its own text names, and that text is not the designer's
 to rewrite.
+
+**The ordering dialog can be resized and keeps its size.** Tab order and
+creation order share one dialog. An entry moves with Up and Down, or by
+dragging: the entry follows the mouse through the list while the button is
+held, and a drop outside the list or Esc returns it to where the drag began.
+A size set by the user resizing the dialog is stored under `OrderDialog`. The width
+grows when the description, which names the container, needs more room, and
+the dialog never exceeds the work area of the monitor it is shown on.
 
 **Each action is asked for itself.** They do not need the same selection:
 centering in the container measures against the container, so one control is
@@ -2600,6 +2611,29 @@ stage is exercised deliberately.
   from `TDesignerCore` compiles and makes every document window disappear at the
   first style change: the hidden core is recreated synchronously and takes its
   popup children with it. See Window Style.
+- **A form built in code is not scaled to its monitor.** `CreateNew` produces a
+  form that counts as 96 DPI while its font is sized for the system DPI, so
+  controls placed in plain pixels keep their 96 DPI size beside scaled text.
+  `Shell.DialogScaling` sets the font height back to 96 DPI and scales the form
+  to its monitor with `ScaleForPPI`, and every dialog built in code places its
+  controls through `ScaleValue`; Delphi 12 provides `CreateScaledNew` for this,
+  11.3 does not.
+  The font's `PixelsPerInch` is not set to 96: on 11.3 a child font converts
+  through the point size when the two `PixelsPerInch` values differ, which gave
+  every control a font a fifth larger than the dialog's at 125%. The suite runs
+  DPI-unaware at 96 DPI, where both values agree, so no test covers that case.
+  The window is created and scaled on the monitor where it is shown, the
+  active form's, with `Position` set to `poDesigned` and the window centered in
+  code: `poDefault`, `poDefaultPosOnly` and `poScreenCenter` create it on the
+  primary monitor, and a window moved to a monitor of another DPI keeps its
+  outer size and loses client area to the larger frame. A stored size is read
+  at that monitor's DPI and not at `CurrentPPI`, which is 96 for a form without
+  a window: a size stored at 120 DPI and read at 96 comes back four fifths as
+  large, at every opening.
+- **`Del` is shown on the context menu, not registered as a shortcut.** A
+  form-level shortcut is matched before the focused control receives the key,
+  so `Del` as an action or main menu shortcut would be taken from every edit box
+  in the window. The design surface processes `Del` in its own key map.
 - **Debug tracing is temporary.** Trace calls added while diagnosing are removed
   before the change is finished. Two constraints apply while they exist: a
   `Format` argument is evaluated before the callee's `if FLog <> nil` guard can
