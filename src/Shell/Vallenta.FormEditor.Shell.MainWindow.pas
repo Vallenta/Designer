@@ -1331,6 +1331,11 @@ begin
   Added('').Action := CreationOrderAction;
   Added('-');
   Item := Added('Delete');
+  // Displayed only: FSurfaceMenu is opened by Popup and is no control's
+  // PopupMenu, and the design surface processes Del in its own key map. As an
+  // action, main menu or PopupMenu shortcut, Del would be taken from the edit
+  // boxes in this window.
+  Item.ShortCut := Vcl.Menus.ShortCut(VK_DELETE, []);
   Item.OnClick := SurfaceDeleteClicked;
   // The action states are otherwise refreshed on idle, and on a fast
   // right-click no idle cycle runs between the press that selects and this
