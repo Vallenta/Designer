@@ -2,6 +2,18 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
+## [0.8.3]
+
+### Added
+- **Tab order and creation order, drag and drop** — an entry in the Tab Order and Creation Order dialogs moves to a new place when dragged with the mouse.
+- **Tab order and creation order, dialog size** — the dialog can be resized and opens at the size it was last given.
+- **Design surface, context menu** — the Delete entry shows its keyboard shortcut, Del.
+
+### Fixed
+- **Edit menu dialogs, high display scale** — the dialogs opened from the Edit menu show their text and controls in full at any display scale, such as 150%.
+- **Packages and recovery dialogs, high display scale** — the Packages dialog and the dialog offering unsaved work from an earlier session show their text and controls in full at any display scale, and the Packages dialog keeps its size and column widths.
+
+
 ## [0.8.2] - 2026-10-03
 
 ### Added
