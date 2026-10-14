@@ -127,6 +127,7 @@
         <DCCReference Include="src\DesignTime\Vallenta.FormEditor.DesignTime.Environment.pas"/>
         <DCCReference Include="src\Packages\Vallenta.FormEditor.Packages.Host.pas"/>
         <DCCReference Include="src\DesignTime\Vallenta.FormEditor.DesignTime.Designer.pas"/>
+        <DCCReference Include="src\Shell\Vallenta.FormEditor.Shell.DialogScaling.pas"/>
         <DCCReference Include="src\Packages\Vallenta.FormEditor.Packages.ManagerDialog.pas"/>
         <DCCReference Include="src\Surface\Vallenta.FormEditor.Surface.Tiles.pas"/>
         <DCCReference Include="src\Surface\Vallenta.FormEditor.Surface.TileLayer.pas"/>

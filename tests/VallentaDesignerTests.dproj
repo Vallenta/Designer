@@ -95,6 +95,8 @@
         <DCCReference Include="Vallenta.FormEditor.Tests.Guides.pas"/>
         <DCCReference Include="Vallenta.FormEditor.Tests.Styles.pas"/>
         <DCCReference Include="Vallenta.FormEditor.Tests.MainMenu.pas"/>
+        <DCCReference Include="Vallenta.FormEditor.Tests.OrderDialog.pas"/>
+        <DCCReference Include="Vallenta.FormEditor.Tests.Dialogs.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

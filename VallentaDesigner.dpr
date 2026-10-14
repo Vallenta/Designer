@@ -51,6 +51,7 @@ uses
   Vallenta.FormEditor.DesignTime.Environment in 'src\DesignTime\Vallenta.FormEditor.DesignTime.Environment.pas',
   Vallenta.FormEditor.Packages.Host in 'src\Packages\Vallenta.FormEditor.Packages.Host.pas',
   Vallenta.FormEditor.DesignTime.Designer in 'src\DesignTime\Vallenta.FormEditor.DesignTime.Designer.pas',
+  Vallenta.FormEditor.Shell.DialogScaling in 'src\Shell\Vallenta.FormEditor.Shell.DialogScaling.pas',
   Vallenta.FormEditor.Packages.ManagerDialog in 'src\Packages\Vallenta.FormEditor.Packages.ManagerDialog.pas',
   Vallenta.FormEditor.Surface.Tiles in 'src\Surface\Vallenta.FormEditor.Surface.Tiles.pas',
   Vallenta.FormEditor.Surface.TileLayer in 'src\Surface\Vallenta.FormEditor.Surface.TileLayer.pas',

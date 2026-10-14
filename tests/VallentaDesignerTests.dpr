@@ -56,7 +56,9 @@ uses
   Vallenta.FormEditor.Tests.Align in 'Vallenta.FormEditor.Tests.Align.pas',
   Vallenta.FormEditor.Tests.Guides in 'Vallenta.FormEditor.Tests.Guides.pas',
   Vallenta.FormEditor.Tests.Styles in 'Vallenta.FormEditor.Tests.Styles.pas',
-  Vallenta.FormEditor.Tests.MainMenu in 'Vallenta.FormEditor.Tests.MainMenu.pas';
+  Vallenta.FormEditor.Tests.MainMenu in 'Vallenta.FormEditor.Tests.MainMenu.pas',
+  Vallenta.FormEditor.Tests.OrderDialog in 'Vallenta.FormEditor.Tests.OrderDialog.pas',
+  Vallenta.FormEditor.Tests.Dialogs in 'Vallenta.FormEditor.Tests.Dialogs.pas';
 
 var
   Runner: ITestRunner;

@@ -10,12 +10,58 @@ unit Vallenta.FormEditor.Shell.AlignDialogs;
 // creation order. Each dialog is built in code rather than from a form
 // resource, runs with ShowModal, and reports the selected values only;
 // designed components are read but never modified here. Main thread only.
+//
+// A dialog is scaled to the DPI of its monitor before the first control is
+// placed, and every position is given in pixels at 96 DPI through ScaleValue.
+// A position set without it stays unscaled beside a font that is scaled.
 
 interface
 
 uses
+  Winapi.Messages,
   System.Classes,
+  System.Types,
+  Vcl.Controls,
+  Vcl.Forms,
+  Vcl.StdCtrls,
   Vallenta.FormEditor.Surface.FormDesigner;
+
+type
+  // The order dialog: the listed components are reordered with Up and Down,
+  // or by dragging an entry, which moves through the list with the mouse.
+  // Made with CreateNew and set up once by Build.
+  TOrderDialogForm = class(TForm)
+  private
+    FList: TListBox;
+    // Index of the dragged entry when the drag began; a cancelled drag
+    // returns the entry there.
+    FDragOrigin: Integer;
+    FResized: Boolean;
+    procedure WMSizing(var Message: TMessage); message WM_SIZING;
+    procedure MoveSelected(ABy: Integer);
+    procedure UpClick(Sender: TObject);
+    procedure DownClick(Sender: TObject);
+    procedure ListMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure ListStartDrag(Sender: TObject; var DragObject: TDragObject);
+    procedure ListDragOver(Sender, Source: TObject; X, Y: Integer;
+      State: TDragState; var Accept: Boolean);
+    procedure ListEndDrag(Sender, Target: TObject; X, Y: Integer);
+  public
+    // Client size in pixels at APPI for a dialog with no stored size.
+    class function DefaultClientSize(APPI: Integer): TSize;
+    // Scales the dialog to APPI and places the controls, listing AItems as
+    // "Name: ClassName" with the first one selected. AClientSize is in pixels
+    // at APPI; the width grows until ADescription fits on one line.
+    procedure Build(const ACaption, ADescription: string;
+      const AItems: TArray<TComponent>; APPI: Integer; const AClientSize: TSize);
+    // The listed components in their current order.
+    function Order: TArray<TComponent>;
+    // True once the window has been resized with the mouse or the keyboard.
+    // A size set in code, and a rescale on a move to a monitor of another
+    // DPI, leave it False.
+    property Resized: Boolean read FResized;
+  end;
 
 // Prompts for a horizontal and a vertical align action, both defaulting to no
 // change. False when cancelled, with AHorizontal ahNone and AVertical avNone.
@@ -24,22 +70,24 @@ function ExecuteAlignDialog(out AHorizontal: TAlignHorizontal;
 // Prompts for the dimensions to take from the primary selection. A dimension
 // left unchecked stays smNone, as do both when cancelled.
 function ExecuteSizeDialog(out AWidth, AHeight: TSizeMatch): Boolean;
-// Prompts for an order over AItems, listed as "Name: ClassName" and moved with
-// Up and Down buttons. ACaption is the window caption, ADescription the label
-// above the list; AOrder returns the same instances in the chosen order and is
-// nil when cancelled.
+// Prompts for an order over AItems in a TOrderDialogForm. ACaption is the
+// window caption, ADescription the label above the list; AOrder returns the
+// same instances in the chosen order and is nil when cancelled. A size set by
+// resizing the dialog is kept below the settings root for the next call.
 function ExecuteOrderDialog(const ACaption, ADescription: string;
   const AItems: TArray<TComponent>; out AOrder: TArray<TComponent>): Boolean;
 
 implementation
 
 uses
+  Winapi.Windows,
   System.SysUtils,
+  System.Math,
   System.UITypes,
-  Vcl.Controls,
-  Vcl.Forms,
-  Vcl.StdCtrls,
-  Vcl.ExtCtrls;
+  Vcl.ExtCtrls,
+  Vallenta.FormEditor.Core.Settings,
+  Vallenta.FormEditor.Shell.Layout,
+  Vallenta.FormEditor.Shell.DialogScaling;
 
 const
   // Choice captions, one per alignment value.
@@ -48,28 +96,142 @@ const
   VerticalCaptions: array [TAlignVertical] of string = ('No change', 'Tops',
     'Middles', 'Bottoms', 'Space equally', 'Center in window');
 
-  // Dialog layout, in pixels.
-  DialogMargin = 12;
+  // Dialog layout, in pixels at 96 DPI, beside the shared values of
+  // Shell.DialogScaling.
   ButtonWidth = 80;
-  ButtonHeight = 25;
+  // Between the description and the list, and between Up and Down.
+  ControlGap = 6;
+  // Client size of the order dialog without a stored size.
+  OrderDialogWidth = 400;
+  OrderDialogHeight = 380;
+  // Smallest window size of the order dialog.
+  MinOrderDialogWidth = 280;
+  MinOrderDialogHeight = 220;
+
+  // Key below the settings root holding the order dialog's client size.
+  OrderDialogSettingsKey = 'OrderDialog';
 
 type
-  // The form and the two buttons BuildDialog hands back to its caller.
+  // The form built by BuildDialog and its OK and Cancel buttons.
   TDialogParts = record
     Form: TForm;
     OK: TButton;
     Cancel: TButton;
   end;
 
-  // Form class for the order dialog: the Up and Down buttons need methods
-  // to assign to OnClick.
-  TOrderDialogForm = class(TForm)
-  private
-    FList: TListBox;
-    procedure MoveSelected(ABy: Integer);
-    procedure UpClick(Sender: TObject);
-    procedure DownClick(Sender: TObject);
-  end;
+// mrOk makes the button the default button, mrCancel the cancel button.
+function NewButton(AForm: TForm; const ACaption: string;
+  AResult: TModalResult): TButton;
+begin
+  Result := TButton.Create(AForm);
+  Result.Parent := AForm;
+  Result.Caption := ACaption;
+  Result.ModalResult := AResult;
+  Result.Default := AResult = mrOk;
+  Result.Cancel := AResult = mrCancel;
+end;
+
+// ALeft, ATop, AWidth and AHeight are pixels at 96 DPI.
+procedure Place(AControl: TControl; ALeft, ATop, AWidth, AHeight: Integer);
+var
+  Parent: TWinControl;
+begin
+  Parent := AControl.Parent;
+  AControl.SetBounds(Parent.ScaleValue(ALeft), Parent.ScaleValue(ATop),
+    Parent.ScaleValue(AWidth), Parent.ScaleValue(AHeight));
+end;
+
+{ TOrderDialogForm }
+
+class function TOrderDialogForm.DefaultClientSize(APPI: Integer): TSize;
+begin
+  Result := TSize.Create(MulDiv(OrderDialogWidth, APPI, USER_DEFAULT_SCREEN_DPI),
+    MulDiv(OrderDialogHeight, APPI, USER_DEFAULT_SCREEN_DPI));
+end;
+
+procedure TOrderDialogForm.Build(const ACaption, ADescription: string;
+  const AItems: TArray<TComponent>; APPI: Integer; const AClientSize: TSize);
+var
+  Note: TLabel;
+  Up, Down, OK, Cancel: TButton;
+  Item: TComponent;
+  Margin, ListTop, ButtonLeft, ButtonRow: Integer;
+begin
+  Caption := ACaption;
+  BorderStyle := bsSizeable;
+  BorderIcons := [biSystemMenu];
+  ScaleNewForm(Self, APPI);
+  Constraints.MinWidth := ScaleValue(MinOrderDialogWidth);
+  Constraints.MinHeight := ScaleValue(MinOrderDialogHeight);
+  Margin := ScaleValue(DialogMargin);
+
+  Note := TLabel.Create(Self);
+  Note.Parent := Self;
+  Note.Caption := ADescription;
+  ClientWidth := Max(AClientSize.cx, Note.Width + 2 * Margin);
+  ClientHeight := AClientSize.cy;
+  Note.AutoSize := False;
+  Note.EllipsisPosition := epEndEllipsis;
+  Note.SetBounds(Margin, Margin, ClientWidth - 2 * Margin, Note.Height);
+  Note.Anchors := [akLeft, akTop, akRight];
+
+  ListTop := Note.Top + Note.Height + ScaleValue(ControlGap);
+  ButtonLeft := ClientWidth - Margin - ScaleValue(ButtonWidth);
+  ButtonRow := ClientHeight - Margin - ScaleValue(ButtonHeight);
+
+  FList := TListBox.Create(Self);
+  FList.Parent := Self;
+  FList.SetBounds(Margin, ListTop, ButtonLeft - 2 * Margin,
+    ButtonRow - Margin - ListTop);
+  FList.Anchors := [akLeft, akTop, akRight, akBottom];
+  FList.OnMouseDown := ListMouseDown;
+  FList.OnStartDrag := ListStartDrag;
+  FList.OnDragOver := ListDragOver;
+  FList.OnEndDrag := ListEndDrag;
+  for Item in AItems do
+    FList.Items.AddObject(Format('%s: %s', [Item.Name, Item.ClassName]), Item);
+  if FList.Count > 0 then
+    FList.ItemIndex := 0;
+
+  Up := NewButton(Self, 'Up', mrNone);
+  Up.SetBounds(ButtonLeft, ListTop, ScaleValue(ButtonWidth),
+    ScaleValue(ButtonHeight));
+  Up.Anchors := [akTop, akRight];
+  Up.OnClick := UpClick;
+
+  Down := NewButton(Self, 'Down', mrNone);
+  Down.SetBounds(ButtonLeft, ListTop + ScaleValue(ButtonHeight + ControlGap),
+    ScaleValue(ButtonWidth), ScaleValue(ButtonHeight));
+  Down.Anchors := [akTop, akRight];
+  Down.OnClick := DownClick;
+
+  OK := NewButton(Self, 'OK', mrOk);
+  OK.SetBounds(ButtonLeft - ScaleValue(ButtonGap + ButtonWidth), ButtonRow,
+    ScaleValue(ButtonWidth), ScaleValue(ButtonHeight));
+  OK.Anchors := [akRight, akBottom];
+
+  Cancel := NewButton(Self, 'Cancel', mrCancel);
+  Cancel.SetBounds(ButtonLeft, ButtonRow, ScaleValue(ButtonWidth),
+    ScaleValue(ButtonHeight));
+  Cancel.Anchors := [akRight, akBottom];
+end;
+
+function TOrderDialogForm.Order: TArray<TComponent>;
+var
+  I: Integer;
+begin
+  SetLength(Result, FList.Count);
+  for I := 0 to FList.Count - 1 do
+    Result[I] := TComponent(FList.Items.Objects[I]);
+end;
+
+// Sent only while the user drags a border or sizes the window with the
+// keyboard; a DPI change resizes the window without it.
+procedure TOrderDialogForm.WMSizing(var Message: TMessage);
+begin
+  FResized := True;
+  inherited;
+end;
 
 procedure TOrderDialogForm.MoveSelected(ABy: Integer);
 var
@@ -92,31 +254,81 @@ begin
   MoveSelected(1);
 end;
 
-function BuildDialog(const ACaption: string; AWidth, AContentHeight: Integer): TDialogParts;
+procedure TOrderDialogForm.ListMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
 begin
-  Result.Form := TForm.CreateNew(nil);
-  Result.Form.Caption := ACaption;
-  Result.Form.BorderStyle := bsDialog;
-  Result.Form.Position := poScreenCenter;
-  Result.Form.ClientWidth := AWidth;
-  Result.Form.ClientHeight := AContentHeight + DialogMargin + ButtonHeight +
-    DialogMargin;
+  if (Button = mbLeft) and (FList.ItemAtPos(Point(X, Y), True) >= 0) then
+    FList.BeginDrag(False);
+end;
 
-  Result.OK := TButton.Create(Result.Form);
-  Result.OK.Parent := Result.Form;
-  Result.OK.Caption := 'OK';
-  Result.OK.Default := True;
-  Result.OK.ModalResult := mrOk;
-  Result.OK.SetBounds(AWidth - 2 * ButtonWidth - DialogMargin - 8,
-    AContentHeight + DialogMargin, ButtonWidth, ButtonHeight);
+procedure TOrderDialogForm.ListStartDrag(Sender: TObject;
+  var DragObject: TDragObject);
+begin
+  FDragOrigin := FList.ItemIndex;
+end;
 
-  Result.Cancel := TButton.Create(Result.Form);
-  Result.Cancel.Parent := Result.Form;
-  Result.Cancel.Caption := 'Cancel';
-  Result.Cancel.Cancel := True;
-  Result.Cancel.ModalResult := mrCancel;
-  Result.Cancel.SetBounds(AWidth - ButtonWidth - DialogMargin,
-    AContentHeight + DialogMargin, ButtonWidth, ButtonHeight);
+// The dragged entry takes the place of the entry under the mouse. The Accept
+// answered to dsDragLeave decides whether a drop is accepted, and must stay
+// True for the list's own drag.
+procedure TOrderDialogForm.ListDragOver(Sender, Source: TObject; X, Y: Integer;
+  State: TDragState; var Accept: Boolean);
+var
+  Target: Integer;
+begin
+  Accept := (Source = FList) and (FList.ItemIndex >= 0);
+  if not Accept or (State = dsDragLeave) then
+    Exit;
+  if (Y < FList.ItemHeight) and (FList.TopIndex > 0) then
+    FList.TopIndex := FList.TopIndex - 1
+  else if Y >= FList.ClientHeight - FList.ItemHeight then
+    FList.TopIndex := FList.TopIndex + 1;
+  Target := EnsureRange(FList.TopIndex + Y div FList.ItemHeight, 0,
+    FList.Count - 1);
+  if Target <> FList.ItemIndex then
+  begin
+    FList.Items.Move(FList.ItemIndex, Target);
+    FList.ItemIndex := Target;
+  end;
+end;
+
+// Target is nil when the drag was cancelled or ended outside the list.
+procedure TOrderDialogForm.ListEndDrag(Sender, Target: TObject; X, Y: Integer);
+begin
+  if (Target <> nil) or (FList.ItemIndex < 0) then
+    Exit;
+  FList.Items.Move(FList.ItemIndex, FDragOrigin);
+  FList.ItemIndex := FDragOrigin;
+end;
+
+function BuildDialog(const ACaption: string; AWidth, AContentHeight: Integer): TDialogParts;
+var
+  Form: TForm;
+  Target: TMonitor;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Form.Caption := ACaption;
+    Form.BorderStyle := bsDialog;
+    Target := ShownMonitor(Form);
+    CenterOn(Form, Target);
+    ScaleNewForm(Form, Target.PixelsPerInch);
+    Form.ClientWidth := Form.ScaleValue(AWidth);
+    Form.ClientHeight := Form.ScaleValue(AContentHeight + DialogMargin +
+      ButtonHeight + DialogMargin);
+
+    Result.OK := NewButton(Form, 'OK', mrOk);
+    Place(Result.OK, AWidth - 2 * ButtonWidth - DialogMargin - ButtonGap,
+      AContentHeight + DialogMargin, ButtonWidth, ButtonHeight);
+
+    Result.Cancel := NewButton(Form, 'Cancel', mrCancel);
+    Place(Result.Cancel, AWidth - ButtonWidth - DialogMargin,
+      AContentHeight + DialogMargin, ButtonWidth, ButtonHeight);
+    PlaceOn(Form, Target);
+  except
+    Form.Free;
+    raise;
+  end;
+  Result.Form := Form;
 end;
 
 function ExecuteAlignDialog(out AHorizontal: TAlignHorizontal;
@@ -133,7 +345,7 @@ begin
     Horizontal := TRadioGroup.Create(Parts.Form);
     Horizontal.Parent := Parts.Form;
     Horizontal.Caption := 'Horizontal';
-    Horizontal.SetBounds(DialogMargin, DialogMargin, 150, 158);
+    Place(Horizontal, DialogMargin, DialogMargin, 150, 158);
     for Caption in HorizontalCaptions do
       Horizontal.Items.Add(Caption);
     Horizontal.ItemIndex := 0;
@@ -141,7 +353,7 @@ begin
     Vertical := TRadioGroup.Create(Parts.Form);
     Vertical.Parent := Parts.Form;
     Vertical.Caption := 'Vertical';
-    Vertical.SetBounds(178, DialogMargin, 150, 158);
+    Place(Vertical, 178, DialogMargin, 150, 158);
     for Caption in VerticalCaptions do
       Vertical.Items.Add(Caption);
     Vertical.ItemIndex := 0;
@@ -170,17 +382,18 @@ begin
     Note := TLabel.Create(Parts.Form);
     Note.Parent := Parts.Form;
     Note.Caption := 'Take the size from the component selected last.';
-    Note.SetBounds(DialogMargin, DialogMargin, 270, 15);
+    Note.Left := Parts.Form.ScaleValue(DialogMargin);
+    Note.Top := Parts.Form.ScaleValue(DialogMargin);
 
     MatchWidth := TCheckBox.Create(Parts.Form);
     MatchWidth.Parent := Parts.Form;
     MatchWidth.Caption := 'Same width';
-    MatchWidth.SetBounds(DialogMargin, 44, 150, 20);
+    Place(MatchWidth, DialogMargin, 44, 150, 20);
 
     MatchHeight := TCheckBox.Create(Parts.Form);
     MatchHeight.Parent := Parts.Form;
     MatchHeight.Caption := 'Same height';
-    MatchHeight.SetBounds(DialogMargin, 70, 150, 20);
+    Place(MatchHeight, DialogMargin, 70, 150, 20);
 
     Result := Parts.Form.ShowModal = mrOk;
     if Result then
@@ -199,71 +412,39 @@ function ExecuteOrderDialog(const ACaption, ADescription: string;
   const AItems: TArray<TComponent>; out AOrder: TArray<TComponent>): Boolean;
 var
   Dialog: TOrderDialogForm;
-  Up, Down, OK, Cancel: TButton;
-  Note: TLabel;
-  Item: TComponent;
-  I, ButtonRow: Integer;
+  Store: TDialogLayoutStore;
+  Layout: TDialogLayout;
+  Target: TMonitor;
+  Initial: TSize;
 begin
   AOrder := nil;
-  ButtonRow := 250 + DialogMargin;
+  Store := nil;
   Dialog := TOrderDialogForm.CreateNew(nil);
   try
-    Dialog.Caption := ACaption;
-    Dialog.BorderStyle := bsDialog;
-    Dialog.Position := poScreenCenter;
-    Dialog.ClientWidth := 340;
-    Dialog.ClientHeight := ButtonRow + ButtonHeight + DialogMargin;
-
-    Note := TLabel.Create(Dialog);
-    Note.Parent := Dialog;
-    Note.Caption := ADescription;
-    Note.SetBounds(DialogMargin, DialogMargin, 310, 15);
-
-    Dialog.FList := TListBox.Create(Dialog);
-    Dialog.FList.Parent := Dialog;
-    Dialog.FList.SetBounds(DialogMargin, 34, 220, 216);
-    for Item in AItems do
-      Dialog.FList.Items.AddObject(Format('%s: %s', [Item.Name, Item.ClassName]),
-        Item);
-    if Dialog.FList.Count > 0 then
-      Dialog.FList.ItemIndex := 0;
-
-    Up := TButton.Create(Dialog);
-    Up.Parent := Dialog;
-    Up.Caption := 'Up';
-    Up.SetBounds(244, 34, ButtonWidth, ButtonHeight);
-    Up.OnClick := Dialog.UpClick;
-
-    Down := TButton.Create(Dialog);
-    Down.Parent := Dialog;
-    Down.Caption := 'Down';
-    Down.SetBounds(244, 34 + ButtonHeight + 6, ButtonWidth, ButtonHeight);
-    Down.OnClick := Dialog.DownClick;
-
-    OK := TButton.Create(Dialog);
-    OK.Parent := Dialog;
-    OK.Caption := 'OK';
-    OK.Default := True;
-    OK.ModalResult := mrOk;
-    OK.SetBounds(340 - 2 * ButtonWidth - DialogMargin - 8, ButtonRow,
-      ButtonWidth, ButtonHeight);
-
-    Cancel := TButton.Create(Dialog);
-    Cancel.Parent := Dialog;
-    Cancel.Caption := 'Cancel';
-    Cancel.Cancel := True;
-    Cancel.ModalResult := mrCancel;
-    Cancel.SetBounds(340 - ButtonWidth - DialogMargin, ButtonRow, ButtonWidth,
-      ButtonHeight);
-
+    Store := TDialogLayoutStore.Create(SettingsKey(OrderDialogSettingsKey));
+    Target := ShownMonitor(Dialog);
+    CenterOn(Dialog, Target);
+    Initial := TOrderDialogForm.DefaultClientSize(Target.PixelsPerInch);
+    Layout.Width := Initial.cx;
+    Layout.Height := Initial.cy;
+    Layout.ColumnWidths := nil;
+    Layout := Store.Load(Layout, Target.PixelsPerInch);
+    Dialog.Build(ACaption, ADescription, AItems, Target.PixelsPerInch,
+      TSize.Create(Layout.Width, Layout.Height));
+    PlaceOn(Dialog, Target);
     Result := Dialog.ShowModal = mrOk;
     if Result then
+      AOrder := Dialog.Order;
+    // Kept only after a resize by the user: Build widens the dialog for a
+    // long description, and that width belongs to this call only.
+    if (Dialog.WindowState = wsNormal) and Dialog.Resized then
     begin
-      SetLength(AOrder, Dialog.FList.Count);
-      for I := 0 to Dialog.FList.Count - 1 do
-        AOrder[I] := TComponent(Dialog.FList.Items.Objects[I]);
+      Layout.Width := Dialog.ClientWidth;
+      Layout.Height := Dialog.ClientHeight;
+      Store.Save(Layout, Dialog.CurrentPPI);
     end;
   finally
+    Store.Free;
     Dialog.Free;
   end;
 end;
