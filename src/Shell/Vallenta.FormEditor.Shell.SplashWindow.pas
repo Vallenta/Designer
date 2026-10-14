@@ -23,7 +23,8 @@ uses
 
 type
   // Splash form. The backdrop and the logo are PNG images stored in the .dfm;
-  // the labels and the progress bar are controls placed over them.
+  // the labels and the progress bar are controls placed over them. The 800 x
+  // 470 backdrop is stretched when the form scales above 96 DPI.
   TSplashForm = class(TForm)
     // Controls and event handlers bound by the .dfm.
     ImageBackground: TImage;
@@ -47,8 +48,8 @@ type
     // Adds WS_EX_TOOLWINDOW: no taskbar button and no alt-tab entry.
     procedure CreateParams(var Params: TCreateParams); override;
   public
-    // Shows the window and repaints it before returning. Position is
-    // poDesigned, so the window appears at the Left/Top set in the .dfm.
+    // Shows the window and repaints it before returning. The .dfm sets
+    // poScreenCenter, and the form scales to the DPI of the monitor showing it.
     procedure ShowSplash;
     // Sets the subtitle line above the status line; StepStage writes the
     // status line and leaves the subtitle unchanged.

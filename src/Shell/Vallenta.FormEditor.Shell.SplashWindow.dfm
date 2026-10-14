@@ -14,7 +14,6 @@ object SplashForm: TSplashForm
   Font.Name = 'Segoe UI'
   Font.Style = []
   Position = poScreenCenter
-  Scaled = False
   StyleElements = []
   OnCreate = FormCreate
   TextHeight = 20
