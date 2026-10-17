@@ -50,6 +50,8 @@ type
     [Test]
     procedure AControlAddedWhileTheGuidesAreUpKeepsItsOwnTabOrder;
     [Test]
+    procedure AControlAddedWhileTheHoverOutlineIsUpKeepsItsOwnTabOrder;
+    [Test]
     procedure DraggingTheFramesBorderIsAGestureInFlight;
     [Test]
     procedure AChangeAfterAFrameDragIsStillRecorded;
@@ -583,6 +585,36 @@ begin
     // Cleared before the designer is freed: the interface is not reference
     // counted, so its finalization would call _Release on a freed object.
     Hook := nil;
+    Session.Free;
+  end;
+end;
+
+// The same for the outline of the component under the mouse, four strip
+// windows parented into the host while the mouse rests on a component that
+// is not selected.
+procedure TSettledImageTests.AControlAddedWhileTheHoverOutlineIsUpKeepsItsOwnTabOrder;
+const
+  ExpectedOrder = 3;
+var
+  Session: TDesignSession;
+  Root: TComponent;
+  Added: TButton;
+begin
+  BeginDesignerSession;
+  Session := TDesignSession.Create(FixtureFile(Fixture));
+  try
+    Session.Beat;
+    Root := Session.Designer.Root;
+    Session.Designer.TrackHover(Root.FindComponent('Edit1'));
+    Assert.IsNotNull(Session.Designer.Hover.OutlineIn,
+      'the premise: the hover outline is up while the control is added');
+    Added := TButton.Create(Root);
+    Added.Name := 'AddedButton';
+    Added.Parent := TWinControl(Root);
+    Session.WrittenFile;
+    Assert.AreEqual(ExpectedOrder, Integer(Added.TabOrder),
+      'the control keeps a tab order that counts the hover outline');
+  finally
     Session.Free;
   end;
 end;

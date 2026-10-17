@@ -41,6 +41,7 @@ uses
   Vallenta.FormEditor.Streaming.RootClassifier,
   Vallenta.FormEditor.Surface.Handles,
   Vallenta.FormEditor.Surface.Guides,
+  Vallenta.FormEditor.Surface.Hover,
   Vallenta.FormEditor.Surface.TileLayer,
   Vallenta.FormEditor.Surface.Undo;
 
@@ -185,6 +186,7 @@ type
     // Inputs currently arming the alignment guides. A bare Alt release is
     // swallowed while gkAlt is in the set.
     FGuideKeys: TGuideKeys;
+    FHover: THoverFeedback;
     FResizeHandle: THandleKind;
     FArmedItem: TPaletteItem;
     FFrameWindowProc: TWndMethod;
@@ -310,6 +312,12 @@ type
     procedure RevalidateGuides;
     function FocusLeavesSurface(AWindow: HWND): Boolean;
     function GetGuideCount: Integer;
+    function ShownBounds(AControl: TControl): TRect;
+    procedure HoverOutline(AComponent: TComponent; out AParent: TWinControl;
+      out ABounds: TRect);
+    function HoverText(AComponent: TComponent): string;
+    function CursorOverSurface: Boolean;
+    function EndsHover(const Message: TMessage): Boolean;
     procedure PaintFrameOn(DC: HDC);
     procedure PaintHostArea;
     function SnapEnabled: Boolean;
@@ -553,6 +561,20 @@ type
     // Moves the keyboard focus onto the hook host, the only place arrows, Del
     // and Esc reach the designer from. Does nothing for a data module.
     procedure FocusSurface;
+    // Shows the hover feedback for AComponent, the component under the mouse:
+    // a hint with its name and class, and an outline unless it is selected.
+    // Nil, the root, an armed palette item and a gesture in flight show none.
+    // IsDesignMsg calls it for a form or frame; the icon canvas calls it.
+    procedure TrackHover(AComponent: TComponent);
+    // Hides the hover feedback; called by the icon canvas.
+    procedure ClearHover;
+    // Hides the hover feedback for a key other than Shift, Ctrl and Alt;
+    // called by the icon canvas.
+    procedure NotifyKeyDown(AKey: Word);
+    // Hides the hover feedback once the mouse is off the surface. A leave
+    // notification arrives for every control left by the mouse, also on its
+    // way to a neighbour; called by the icon canvas.
+    procedure NotifyMouseLeave;
     // Guards the document read-only: gestures, the palette, the inspector
     // and Save are refused until the guard is lifted. Viewing and selection
     // are still allowed.
@@ -605,6 +627,8 @@ type
     property GridSize: Integer read FGridSize;
     // Number of alignment guide lines currently shown.
     property GuideCount: Integer read GetGuideCount;
+    // Outline and hint for the component under the mouse; read by the suite.
+    property Hover: THoverFeedback read FHover;
     // The primary selection; the root when nothing else is selected.
     property Selected: TComponent read FSelected;
     // Palette item armed for placement; nil outside creation mode.
@@ -766,13 +790,15 @@ begin
   FSnapToGrid := True;
   FIconProvider := IconProviderOver(TGenericGlyphProvider.Create);
   FHandles := THandleSet.Create(HandleDrag, PrimaryHandleColor);
-  FDragFrame := TDragFrame.Create;
+  FDragFrame := TDragFrame.Create(FrameColor, FrameThickness);
   FGuides := TGuideLines.Create;
+  FHover := THoverFeedback.Create;
   // Chrome is parented into the host window, never into a designed container:
   // a container that manages its children (a TToolBar) would give it a slot.
   FHandles.Chrome := FForm;
   FDragFrame.Chrome := FForm;
   FGuides.Chrome := FForm;
+  FHover.Chrome := FForm;
   if FForm <> nil then
     FTiles := TTileLayer.CreateLayer(FRoot, FIconProvider);
   if FRoot is TWinControl then
@@ -1117,6 +1143,7 @@ begin
   FTiles.Free;
   FDragFrame.Free;
   FGuides.Free;
+  FHover.Free;
   FSecondaryHandles.Free;
   FSelection.Free;
   FHandles.Free;
@@ -1289,8 +1316,9 @@ begin
   FUndoStack.PushImage(Image, uoEditor, FSelected.Name);
 end;
 
-// Grab handles, drag frame and guide lines are entries in their parent's tab
-// list; streaming before they are sunk writes TabOrder values that count them.
+// Grab handles, drag frame, guide lines and the hover outline are entries in
+// their parent's tab list; streaming before they are sunk writes TabOrder
+// values that count them.
 procedure TFormDesigner.SinkChrome;
 var
   Handles: THandleSet;
@@ -1298,6 +1326,7 @@ begin
   FHandles.SinkInTabOrder;
   FDragFrame.SinkInTabOrder;
   FGuides.SinkInTabOrder;
+  FHover.SinkInTabOrder;
   if FTiles <> nil then
     SinkBehindSiblings(FTiles);
   for Handles in FSecondaryHandles do
@@ -1822,6 +1851,8 @@ var
   Target: TComponent;
 begin
   Result := False;
+  if EndsHover(Message) then
+    ClearHover;
   if FArmedItem <> nil then
   begin
     Result := CreationMsg(Sender, Message);
@@ -1832,7 +1863,14 @@ begin
     end;
   end;
   if ControlClaimsMouse(Sender, Message) then
+  begin
+    // A control holding the capture runs its own gesture, which shows no
+    // hover; a spot claimed without the capture is hovered like the rest of
+    // the control.
+    if (Message.Msg = WM_MOUSEMOVE) and (GetCapture = 0) then
+      TrackHover(ClickTarget(Sender));
     Exit;
+  end;
   // Mouse and key input is swallowed rather than run by the designed control:
   // the event markers a load substitutes resolve to no user code. The
   // remaining arms only observe the message and pass it on.
@@ -1851,6 +1889,8 @@ begin
       begin
         RevalidateGuides;
         ContinueDrag;
+        if not GestureInFlight then
+          TrackHover(ClickTarget(Sender));
         Result := True;
       end;
     WM_LBUTTONUP:
@@ -1991,6 +2031,7 @@ begin
   if FGuarded then
     Exit;
   FArmedItem := AItem;
+  ClearHover;
 end;
 
 procedure TFormDesigner.DisarmCreation;
@@ -2368,6 +2409,7 @@ begin
   case Stage of
     hdsBegin:
       begin
+        ClearHover;
         if not (FSelected is TControl) or (FDragKind <> dkNone) or
            FGuarded then
           Exit;
@@ -2381,7 +2423,9 @@ begin
       end;
     hdsMove:
       if FDragKind = dkResize then
-        ContinueDrag;
+        ContinueDrag
+      else
+        ClearHover;
     hdsEnd:
       if FDragKind = dkResize then
         EndDrag;
@@ -3198,8 +3242,11 @@ begin
   Modified;
 end;
 
+// A selection change or an edit can move, cover or free the hovered
+// component, so the hover feedback is cleared until the next mouse move.
 procedure TFormDesigner.UpdateHandles;
 begin
+  ClearHover;
   UpdateTiles;
   if (FSelected is TControl) and not (FSelected is TCustomForm) and
     not IsPlaceholder(FSelected) then
@@ -3652,6 +3699,161 @@ end;
 function TFormDesigner.GetGuideCount: Integer;
 begin
   Result := FGuides.Count;
+end;
+
+{ hover }
+
+procedure TFormDesigner.TrackHover(AComponent: TComponent);
+var
+  Parent: TWinControl;
+  Bounds: TRect;
+begin
+  if (AComponent = nil) or (AComponent = FRoot) or
+    (TComponent(FForm) = AComponent) or (FArmedItem <> nil) or
+    GestureInFlight then
+  begin
+    ClearHover;
+    Exit;
+  end;
+  HoverOutline(AComponent, Parent, Bounds);
+  FHover.Track(AComponent, HoverText(AComponent), Parent, Bounds);
+end;
+
+procedure TFormDesigner.ClearHover;
+begin
+  FHover.Clear;
+end;
+
+procedure TFormDesigner.NotifyMouseLeave;
+begin
+  if not CursorOverSurface then
+    ClearHover;
+end;
+
+// Root-space bounds of AControl cut to the client areas of the containers
+// around it; empty where none of it shows.
+function TFormDesigner.ShownBounds(AControl: TControl): TRect;
+var
+  Container: TWinControl;
+  Client: TRect;
+begin
+  Result := RootSpaceBounds(AControl);
+  Container := AControl.Parent;
+  while Container <> nil do
+  begin
+    Client := Container.ClientRect;
+    Client.Offset(RootOrigin(Container));
+    Result := TRect.Intersect(Result, Client);
+    if Container = RootControl then
+      Break;
+    Container := Container.Parent;
+  end;
+end;
+
+// A tile is outlined around its glyph and a control around the part of it
+// that shows. AParent is nil where nothing is drawn: for a selected
+// component, which wears handles or the tile adorner, and for a control
+// hidden entirely by its containers.
+procedure TFormDesigner.HoverOutline(AComponent: TComponent;
+  out AParent: TWinControl; out ABounds: TRect);
+begin
+  AParent := nil;
+  ABounds := TRect.Empty;
+  if IsSelected(AComponent) then
+    Exit;
+  if IsNonVisual(AComponent) then
+  begin
+    if FSurfaceControl = nil then
+      Exit;
+    ABounds := TRect.Intersect(TileBounds(AComponent),
+      FSurfaceControl.ClientRect);
+    if not ABounds.IsEmpty then
+      AParent := FSurfaceControl;
+  end
+  else if (AComponent is TControl) and (TControl(AComponent).Parent <> nil) and
+    (RootControl <> nil) then
+  begin
+    ABounds := ShownBounds(TControl(AComponent));
+    if not ABounds.IsEmpty then
+      AParent := RootControl;
+  end;
+end;
+
+// "Name: Class". A placeholder names the class of its preserved block and a
+// frame instance its declared frame class, neither of which is the class of
+// the instance standing in for it.
+function TFormDesigner.HoverText(AComponent: TComponent): string;
+var
+  Piece: TPreservedPiece;
+  TypeName: string;
+begin
+  Piece := PlaceholderPiece(AComponent);
+  if Piece <> nil then
+    Exit(Piece.Describe);
+  if (FFrames <> nil) and FFrames.IsInstance(AComponent) then
+    TypeName := FFrames.DeclaredClassOf(AComponent)
+  else
+    TypeName := AComponent.ClassName;
+  if AComponent.Name = '' then
+    Result := TypeName
+  else
+    Result := Format('%s: %s', [AComponent.Name, TypeName]);
+end;
+
+// True when the cursor is over the client area of the surface or over a window
+// inside it; the surface is the hook host, or the icon canvas of a data module,
+// which has no host. The caption and frame of an embedded form root belong to
+// its window but not to the surface, and no further leave arrives from there.
+function TFormDesigner.CursorOverSurface: Boolean;
+var
+  Surface: TWinControl;
+  Where: TPoint;
+  Window: HWND;
+begin
+  if FForm <> nil then
+    Surface := FForm
+  else
+    Surface := FSurfaceControl;
+  if (Surface = nil) or not Surface.HandleAllocated then
+    Exit(False);
+  GetCursorPos(Where);
+  Window := WindowFromPoint(Where);
+  if Window = Surface.Handle then
+    Result := Surface.ClientRect.Contains(Surface.ScreenToClient(Where))
+  else
+    Result := IsChild(Surface.Handle, Window);
+end;
+
+// Shift, Ctrl and Alt leave the hover up: they are held through a click, a
+// drag or a chord, and their key repeat would make the outline flicker.
+function KeyEndsHover(AKey: Word): Boolean;
+begin
+  Result := (AKey <> VK_SHIFT) and (AKey <> VK_CONTROL) and (AKey <> VK_MENU);
+end;
+
+procedure TFormDesigner.NotifyKeyDown(AKey: Word);
+begin
+  if KeyEndsHover(AKey) then
+    ClearHover;
+end;
+
+// A mouse button, the wheel, a key and the focus leaving the surface end the
+// hover, and a leave notification once the mouse is off the surface.
+function TFormDesigner.EndsHover(const Message: TMessage): Boolean;
+begin
+  case Message.Msg of
+    WM_LBUTTONDOWN .. WM_MBUTTONDBLCLK, WM_XBUTTONDOWN .. WM_XBUTTONDBLCLK,
+    WM_MOUSEWHEEL, WM_MOUSEHWHEEL:
+      Result := True;
+    CN_KEYDOWN, WM_KEYDOWN, CN_SYSKEYDOWN, WM_SYSKEYDOWN:
+      Result := KeyEndsHover(TWMKey(Message).CharCode);
+    WM_KILLFOCUS:
+      Result := FocusLeavesSurface(TWMKillFocus(Message).FocusedWnd);
+    WM_MOUSELEAVE, CM_MOUSELEAVE:
+      Result := (FHover.Target <> nil) and not CursorOverSurface;
+  else
+    Result := False;
+  end;
 end;
 
 procedure TFormDesigner.CommitDrag;

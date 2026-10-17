@@ -58,7 +58,8 @@ uses
   Vallenta.FormEditor.Tests.Styles in 'Vallenta.FormEditor.Tests.Styles.pas',
   Vallenta.FormEditor.Tests.MainMenu in 'Vallenta.FormEditor.Tests.MainMenu.pas',
   Vallenta.FormEditor.Tests.OrderDialog in 'Vallenta.FormEditor.Tests.OrderDialog.pas',
-  Vallenta.FormEditor.Tests.Dialogs in 'Vallenta.FormEditor.Tests.Dialogs.pas';
+  Vallenta.FormEditor.Tests.Dialogs in 'Vallenta.FormEditor.Tests.Dialogs.pas',
+  Vallenta.FormEditor.Tests.Hover in 'Vallenta.FormEditor.Tests.Hover.pas';
 
 var
   Runner: ITestRunner;

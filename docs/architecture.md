@@ -231,8 +231,9 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | Unit | Contents |
 |---|---|
 | `Surface.FormDesigner` | `TFormDesigner`: selection, input state machine, background painting, placement, dirty tracking, notifications, the save and close flow, z-order restacking, the read-only guard, the hosted designer the document holds, and the settled image. `WriteTo` writes the document to any path, which is what the journal writes through |
-| `Surface.Handles` | `THandleSet`, `TDragFrame` and `TGuideLines`: grab handles, the drag frame and the alignment guide lines. All are child windows with a nil `Owner`, and all are moved to the end of the tab list before the document is streamed |
+| `Surface.Handles` | `THandleSet`, `TDragFrame` and `TGuideLines`: grab handles, the drag frame, which also draws the hover outline, and the alignment guide lines. All are child windows with a nil `Owner`, and all are moved to the end of the tab list before the document is streamed |
 | `Surface.Guides` | `AlignmentGuides` and `PullToGuides`: the segments joining a rectangle to the neighbours sharing one of its edges, and the offset that snaps an edge onto the nearest neighbour edge within reach. Pure functions over rectangles |
+| `Surface.Hover` | `THoverFeedback`: the outline around the component under the mouse and the hint naming it, timed by the application's hint pauses. Which component that is, and whether it is outlined, is decided by the designer |
 | `Surface.Tiles` | The tiles that stand in for components without a window, and the dotted background they sit on. One set of routines paints both surfaces that show them |
 | `Surface.TileLayer` | `TTileLayer`, the window the tiles of a form or frame are drawn in, raised above the designed controls so that a control repainting itself cannot erase one |
 | `Surface.IconCanvas` | `TIconSurface`, the design surface for a data module |
@@ -278,7 +279,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.Rename` | The designer's half of a rename end to end, including the class name that follows a root rename on the editor's answer |
 | `Tests.Orphan` | `EvaluateOrphan`: both clauses, arming, disarming, the deadline |
 | `Tests.Recovery` | Journal, discovery, recover, discard, and that a recovered document saves the bytes the ended session would have |
-| `Tests.SettledImage` | A change reported without warning becoming one step, ten becoming ten, the frame drag counting as a gesture, and the designer chrome, guide lines included, staying out of what is written |
+| `Tests.SettledImage` | A change reported without warning becoming one step, ten becoming ten, the frame drag counting as a gesture, and the designer chrome, guide lines and hover outline included, staying out of what is written |
 | `Tests.SourceFiles` | Which other form files a document is built from, and why each was read |
 | `Tests.Log` | The session log's ring buffer and the order in which a drop is reported, and a shown messages pane listing every row and selecting the last one once per burst of entries |
 | `Tests.RaisedDialogs` | A message box shown inside a bracket made topmost and reported, one shown outside left unchanged, nested brackets reporting to the innermost, and the hook removed with the outermost. Shows real message boxes, closed by a timer on the same thread |
@@ -295,6 +296,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.OrderDialog` | The tab order and creation order dialog, built at a given DPI and never shown: the description shown in full from 96 to 192 DPI, a dialog larger than the work area fitted into it, the layout at a DPI matching the 96 DPI layout scaled, a resize stretching the list with the buttons kept in their corners, a size set in code not counted as a resize by the user, and the reorder performed by a drag: kept on a drop, whose leave notification the list accepts, taken back on a cancel, refused for an entry of another control, and left in place when the mouse leaves the list |
 | `Tests.Dialogs` | The package manager and recovery dialogs, built at a given DPI and never shown: the note shown in full from 96 to 192 DPI and, in the package manager, at its narrowest width, with the rows above and below it kept in order; the buttons, list and columns at a DPI matching the 96 DPI layout scaled; a stored package manager layout read back unchanged; and every recovery row selected to begin with |
 | `Tests.Guides` | The segments `AlignmentGuides` computes, the offsets `PullToGuides` reports, the keys that arm the guide lines through `IsDesignMsg`, and the edge of another control, in any container, a move drops on against the grid. Moves the system cursor, so an interactive desktop session is required |
+| `Tests.Hover` | The hover feedback: the component under the mouse outlined and named, the root showing nothing and a selected control named without an outline, a control cut by its container outlined where it shows, a tile outlined where its adorner runs, a claimed spot hovered with its control, a frame named by its declared class and a placeholder by the preserved one; a press, the wheel, a key other than Shift, Ctrl and Alt, the focus leaving, a grab handle, a selection change, an edit, a leave off the surface and a leave onto the root's caption ending it, and a leave onto another control of the surface keeping it; an armed palette item and a drag showing none; the same on a data module's icon canvas, which takes the outline off itself when it lets go of its designer; and the hint's stages, with the hint window shown for real through a subclass that allows it and runs the pauses itself. Moves the system cursor, and two cases show their document topmost without activating it, so an interactive desktop session is required |
 | `Tests.Tiles` | `IsNonVisual`, `TileAt` and `PaintDesignBackground`: which components of a root are drawn as tiles, a component written by a parent staying untiled before it has a parent, which tile a point hits, and where the grid dots land, also under a window or viewport origin moved the way a control's request for its parent's background moves it |
 | `Tests.DesignHitTest` | Which messages `IsDesignMsg` consumes and which are left to the control, which component a click resolves to, the parent of the selection chrome, the load-time `Modified` report, and the read-only guard. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.InspectorRows` | Which editing control a row offers: the pick list `paValueList` fills, and the ellipsis `paDialog` — or `paCustomDropDown` without `paValueList` — shows |
@@ -829,6 +831,7 @@ a document opens.
 
 | Input | Action |
 |---|---|
+| Mouse over a component | An outline around it and, after the hint pause, a hint naming it; see Hover |
 | Click | Select what is under the mouse; the root's background selects the root |
 | Drag | Move, snapped to another control's edge within four pixels and else to the grid, with a frame and the guide lines showing the result |
 | Drag a handle | Resize, the dragged edge snapped the same way, minimum 1×1 |
@@ -858,7 +861,7 @@ no undo entry, the root is not a control to restack, and a guarded document
 refuses it like any other edit.
 
 Constants sit at the top of the units: grid `8`, drag threshold `3`, handle size
-`5`, frame thickness `2`, guide thickness `1`, guide snap distance `4`, tile glyph `24`. Moving or resizing the designer window
+`5`, frame thickness `2`, guide thickness `1`, hover outline thickness `1`, guide snap distance `4`, tile glyph `24`. Moving or resizing the designer window
 edits a form root's own bounds; the tracker compares the real window rectangle
 and marks the document dirty only when it actually changed, and only when the
 root *is* the window. Every applied edit goes through `ApplyBounds`, or
@@ -919,6 +922,54 @@ control within `GuideSnapDistance` (4 px) of the unsnapped position wins over
 the grid, per axis, and a resize measures only the edges the handle moves. Alt suspends both
 snaps; the lines still show where an edge coincides. A tile drag is not snapped
 to guides.
+
+### Hover
+
+The component under the mouse is outlined by a one-pixel line in the system's
+hot-tracking color (`HoverColor`), and after the application's hint pause a hint
+names it as `Name: Class`. `TrackHover` decides what is shown; `THoverFeedback`
+in `Surface.Hover` shows it and times the hint. The outline is a `TDragFrame` of
+its own, parented into the chrome host and transparent to the hit test like the
+drag frame, and `SinkChrome` moves it to the end of the tab list with the rest
+of the chrome.
+
+**What is outlined.** A control is outlined along its bounds, cut to the client
+areas of the containers around it, so a control reaching past the edge of its
+panel is outlined where it shows. A tile is outlined where its selection adorner
+runs. A selected component is named but not outlined, because its handles or
+its adorner already mark it. The root's background shows nothing, and nothing is
+shown while a palette item is armed or a gesture is in flight.
+
+**What the hint names.** A frame instance is built from a stub class, so its
+hint names the frame class declared in the form file; a placeholder names the
+class declared by its preserved block.
+
+**The hint follows the application's own hints.** It appears after `HintPause`,
+or after `HintShortPause` when the mouse moves on from a component whose hint is
+shown, and hides after `HintHidePause`. It is shown only while
+`Application.ShowHint` is set and a window of the process is active; the outline
+is shown in an inactive window as well. The hint's top edge lies one cursor
+height below the hot spot, at the cursor height reported by the system for the
+DPI of the cursor's monitor.
+
+**What ends it.** A mouse button, the wheel, a key other than Shift, Ctrl and
+Alt, the focus leaving the surface, a move over a grab handle, and every
+selection change or edit, since either can move, cover or free the component
+under the mouse. Shift, Ctrl and Alt are held through a click, a drag or a key
+combination, and their key repeat would make the outline flicker. A leave
+notification arrives for every control left by the mouse, also on its way to a
+neighbour, so it ends the hover only when the cursor is no longer over the
+surface's client area or a window inside it; the caption and frame of an
+embedded form root count as off the surface, because no further leave arrives
+from there. A spot claimed by a control for its own design-time gesture is
+hovered like the rest of the control.
+
+**The component under the mouse is compared, never dereferenced.** The hint
+text and the outline are computed when the component is tracked, so a component
+freed while the mouse is over it is not read afterwards.
+
+The data module's icon canvas calls `TrackHover`, `ClearHover` and
+`NotifyMouseLeave` from its own handlers.
 
 ### Painting a Frame
 
@@ -1118,7 +1169,7 @@ on, so both restore every pen, brush and font they touched.
 `TIconSurface` is a control this program implements in full, so it needs none of
 the designer hook machinery: it paints the tiles itself and drives the designer
 from its own mouse and keyboard handlers — select, drag with snap, nudge, Del,
-palette placement, save. Its size comes from the module's design size, which is a
+palette placement, hover, save. Its size comes from the module's design size, which is a
 defined property and therefore never reaches the property grid; the designer does
 not write it back. A dragged tile follows the mouse without the document turning
 dirty — the drop is the edit — and Esc during a drag restores the start position.

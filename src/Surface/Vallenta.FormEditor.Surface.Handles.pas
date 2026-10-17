@@ -7,11 +7,11 @@
 unit Vallenta.FormEditor.Surface.Handles;
 
 // Designer chrome: the eight grab handles around a selected control, the
-// four-strip rectangle used for drag feedback and the marquee, and the
-// alignment guide lines. All are real child windows with a nil Owner and
-// never enter the streamed component tree; overlay painting is erased when a
-// control repaints itself, and the desktop compositor discards direct screen
-// output.
+// four-strip rectangle used for drag feedback, the marquee and the hover
+// outline, and the alignment guide lines. All are real child windows with a
+// nil Owner and never enter the streamed component tree; overlay painting is
+// erased when a control repaints itself, and the desktop compositor discards
+// direct screen output.
 //
 // The windows are parented to the window Chrome names, normally the
 // document's host window and not the designed container the target is a child
@@ -86,19 +86,22 @@ type
 
   // Rectangle outline drawn as four edge windows. Used as feedback during a
   // move, resize, marquee or component-creation gesture, which changes no
-  // bounds before the drop.
+  // bounds before the drop, and as the outline of the component under the
+  // mouse.
   TDragFrame = class
   private
     FStrips: array [0 .. 3] of TFrameStrip;
     FChrome: TWinControl;
     FParent: TWinControl;
     FBounds: TRect;
+    FThickness: Integer;
   public
-    constructor Create;
+    // Creates the outline hidden, AThickness pixels wide in AColor.
+    constructor Create(AColor: TColor; AThickness: Integer);
     destructor Destroy; override;
     // Shows the outline at Bounds, given in AParent's client coordinates.
     // A repeat call with the same parent and rectangle does nothing; edge
-    // thickness shrinks for a rectangle smaller than FrameThickness.
+    // thickness shrinks for a rectangle thinner than the outline.
     procedure ShowRect(AParent: TWinControl; const Bounds: TRect);
     // Hides and unparents the strips and clears the cached rectangle, so the
     // same rectangle shows again on the next ShowRect.
@@ -109,6 +112,10 @@ type
     // Parent window for the strips, normally the document's host window.
     // Nil parents them to the AParent passed to ShowRect.
     property Chrome: TWinControl read FChrome write FChrome;
+    // Control the shown rectangle is given in; nil while hidden.
+    property ShownIn: TWinControl read FParent;
+    // Rectangle shown, in ShownIn's client coordinates; empty while hidden.
+    property ShownRect: TRect read FBounds;
   end;
 
   // Alignment guide lines drawn as strip windows of GuideThickness, one per
@@ -183,14 +190,17 @@ const
   HandleSize = 5;
   FrameThickness = 2;
   GuideThickness = 1;
+  HoverThickness = 1;
 
 // Fill colors of the grab handles - the primary selection, and every other
-// member of a multi-selection - the drag frame, and the guide lines.
+// member of a multi-selection - the drag frame, the guide lines, and the
+// outline of the component under the mouse.
 const
   PrimaryHandleColor = TColors.Black;
   SecondaryHandleColor = TColors.Gray;
   FrameColor = TColors.Black;
   GuideLineColor = TColor($00D77800); // RGB 0, 120, 215
+  HoverColor = TColors.SysHotLight; // the system's hot-tracking color
 
 implementation
 
@@ -290,13 +300,14 @@ end;
 
 { TDragFrame }
 
-constructor TDragFrame.Create;
+constructor TDragFrame.Create(AColor: TColor; AThickness: Integer);
 var
   I: Integer;
 begin
   inherited Create;
+  FThickness := AThickness;
   for I := Low(FStrips) to High(FStrips) do
-    FStrips[I] := TFrameStrip.CreateStrip(FrameColor);
+    FStrips[I] := TFrameStrip.CreateStrip(AColor);
 end;
 
 destructor TDragFrame.Destroy;
@@ -333,7 +344,7 @@ begin
     Origin := Home.ScreenToClient(AParent.ClientToScreen(Point(0, 0)));
   Area := Bounds;
   Area.Offset(Origin.X, Origin.Y);
-  Thick := FrameThickness;
+  Thick := FThickness;
   if Area.Width < Thick then
     Thick := Area.Width;
   if Area.Height < Thick then

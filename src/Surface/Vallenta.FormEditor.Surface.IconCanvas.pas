@@ -52,13 +52,22 @@ type
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState;
       X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    // Hides the hover feedback before the wheel scrolls the canvas.
+    function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint): Boolean; override;
     // Without DLGC_WANTARROWS the parent form's dialog-key handling moves
     // focus on an arrow key instead of KeyDown nudging the selection.
     procedure WMGetDlgCode(var Message: TWMGetDlgCode); message WM_GETDLGCODE;
+    // Hides the hover feedback.
+    procedure WMKillFocus(var Message: TWMKillFocus); message WM_KILLFOCUS;
+    // Hides the hover feedback once the mouse is off the canvas.
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
   public
     constructor Create(AOwner: TComponent); override;
     // Attaches the designer whose document is painted here and registers this
-    // control as its SurfaceControl; nil detaches. Any drag is abandoned.
+    // control as its SurfaceControl; nil detaches. Any drag is abandoned, and
+    // the previous designer's hover outline, a child of this control, is
+    // hidden and unparented.
     procedure Attach(ADesigner: TFormDesigner);
     // Positions the canvas at SurfaceMargin in its parent and sizes it to the
     // data module's DesignSize, at least 64 px per axis. DesignSize is read
@@ -98,6 +107,8 @@ end;
 procedure TIconSurface.Attach(ADesigner: TFormDesigner);
 begin
   AbandonDrag;
+  if FDesigner <> nil then
+    FDesigner.ClearHover;
   FDesigner := ADesigner;
   if FDesigner <> nil then
     FDesigner.SurfaceControl := Self;
@@ -115,6 +126,20 @@ procedure TIconSurface.WMGetDlgCode(var Message: TWMGetDlgCode);
 begin
   inherited;
   Message.Result := Message.Result or DLGC_WANTARROWS or DLGC_WANTCHARS;
+end;
+
+procedure TIconSurface.WMKillFocus(var Message: TWMKillFocus);
+begin
+  inherited;
+  if FDesigner <> nil then
+    FDesigner.ClearHover;
+end;
+
+procedure TIconSurface.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  if FDesigner <> nil then
+    FDesigner.NotifyMouseLeave;
 end;
 
 procedure TIconSurface.Paint;
@@ -228,6 +253,7 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if FDesigner = nil then
     Exit;
+  FDesigner.ClearHover;
   if CanFocus and not Focused then
     SetFocus;
   if Button = mbRight then
@@ -301,7 +327,11 @@ begin
     Exit;
   end;
   if not FDragPending then
+  begin
+    if FDesigner <> nil then
+      FDesigner.TrackHover(TileAt(FDesigner.Root, Point(X, Y)));
     Exit;
+  end;
   if not FDragging then
   begin
     if not BeyondThreshold(X, Y) then
@@ -367,11 +397,20 @@ begin
     FDesigner.DropUndo;
 end;
 
+function TIconSurface.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+begin
+  if FDesigner <> nil then
+    FDesigner.ClearHover;
+  Result := inherited DoMouseWheel(Shift, WheelDelta, MousePos);
+end;
+
 procedure TIconSurface.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited KeyDown(Key, Shift);
   if FDesigner = nil then
     Exit;
+  FDesigner.NotifyKeyDown(Key);
   case Key of
     vkLeft, vkRight, vkUp, vkDown:
       FDesigner.NudgeSelection(Key, Shift);
