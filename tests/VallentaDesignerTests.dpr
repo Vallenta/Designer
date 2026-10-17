@@ -62,7 +62,8 @@ uses
   Vallenta.FormEditor.Tests.Zones in 'Vallenta.FormEditor.Tests.Zones.pas',
   Vallenta.FormEditor.Tests.Delete in 'Vallenta.FormEditor.Tests.Delete.pas',
   Vallenta.FormEditor.Tests.Hover in 'Vallenta.FormEditor.Tests.Hover.pas',
-  Vallenta.FormEditor.Tests.DragOutlines in 'Vallenta.FormEditor.Tests.DragOutlines.pas';
+  Vallenta.FormEditor.Tests.DragOutlines in 'Vallenta.FormEditor.Tests.DragOutlines.pas',
+  Vallenta.FormEditor.Tests.Marquee in 'Vallenta.FormEditor.Tests.Marquee.pas';
 
 var
   Runner: ITestRunner;

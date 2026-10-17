@@ -49,10 +49,16 @@ type
     procedure AModifiedDuringTheLoadIsNotAnEdit;
     [Test]
     procedure AGuardedDesignerTakesNoEdits;
-    // A drag from the empty background of a data module's icon surface
-    // selects every tile the rectangle touches.
+    // A drag with Ctrl held from the empty background of a data module's icon
+    // surface selects every tile the rectangle touches.
     [Test]
     procedure AMarqueeOnADataModuleSelectsTheTilesItTouches;
+    // The same drag without Ctrl draws no marquee and selects no tile.
+    [Test]
+    procedure APlainDragOnADataModuleSelectsNoTile;
+    // A drag with Ctrl held from a tile draws a marquee and moves no tile.
+    [Test]
+    procedure ACtrlDragFromATileOnADataModuleSelectsInsteadOfMoving;
     // A drag started on one tile of a group moves every selected tile by the
     // same offset and keeps the group selected.
     [Test]
@@ -434,9 +440,10 @@ type
     procedure Build;
     procedure Release;
     // Presses at AFrom, moves to ATo in steps with the left button held and
-    // releases there. Each message is preceded by the system cursor moved to
-    // its point, as a physical drag delivers both.
-    procedure Drag(const AFrom, ATo: TPoint);
+    // releases there, with AKeys added to every message's key flags. Each
+    // message is preceded by the system cursor moved to its point, as a
+    // physical drag delivers both.
+    procedure Drag(const AFrom, ATo: TPoint; AKeys: WPARAM = 0);
   end;
 
 procedure TIconSession.Build;
@@ -479,7 +486,7 @@ begin
   FreeAndNil(Log);
 end;
 
-procedure TIconSession.Drag(const AFrom, ATo: TPoint);
+procedure TIconSession.Drag(const AFrom, ATo: TPoint; AKeys: WPARAM);
 const
   Steps = 10;
 var
@@ -488,16 +495,18 @@ var
 begin
   OnScreen := Surface.ClientToScreen(AFrom);
   SetCursorPos(OnScreen.X, OnScreen.Y);
-  Surface.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(AFrom.X, AFrom.Y));
+  Surface.Perform(WM_LBUTTONDOWN, MK_LBUTTON or AKeys,
+    MakeLParam(AFrom.X, AFrom.Y));
   for I := 1 to Steps do
   begin
     Spot.X := AFrom.X + (ATo.X - AFrom.X) * I div Steps;
     Spot.Y := AFrom.Y + (ATo.Y - AFrom.Y) * I div Steps;
     OnScreen := Surface.ClientToScreen(Spot);
     SetCursorPos(OnScreen.X, OnScreen.Y);
-    Surface.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(Spot.X, Spot.Y));
+    Surface.Perform(WM_MOUSEMOVE, MK_LBUTTON or AKeys,
+      MakeLParam(Spot.X, Spot.Y));
   end;
-  Surface.Perform(WM_LBUTTONUP, 0, MakeLParam(ATo.X, ATo.Y));
+  Surface.Perform(WM_LBUTTONUP, AKeys, MakeLParam(ATo.X, ATo.Y));
 end;
 
 procedure TDesignHitTestTests.AMarqueeOnADataModuleSelectsTheTilesItTouches;
@@ -514,9 +523,52 @@ begin
       'the first tile is not where the test aims');
     Assert.AreSame(Session.Second, TileAt(Session.Document.Root, Point(148, 36)),
       'the second tile is not where the test aims');
-    Session.Drag(Start, Point(200, 40));
+    Session.Drag(Start, Point(200, 40), MK_CONTROL);
     Assert.IsTrue(Session.Designer.IsSelected(Session.First),
       'the first tile touched by the rectangle is not selected');
+    Assert.IsTrue(Session.Designer.IsSelected(Session.Second),
+      'the second tile touched by the rectangle is not selected');
+    Assert.AreEqual(2, Session.Designer.SelectionCount, 'selection count');
+  finally
+    Session.Release;
+  end;
+end;
+
+procedure TDesignHitTestTests.APlainDragOnADataModuleSelectsNoTile;
+var
+  Session: TIconSession;
+  Start: TPoint;
+begin
+  Session.Build;
+  try
+    Start := Point(20, 120);
+    Assert.IsNull(TileAt(Session.Document.Root, Start),
+      'the drag does not start on empty background');
+    Session.Drag(Start, Point(200, 40));
+    Assert.IsFalse(Session.Designer.IsSelected(Session.First),
+      'a drag without Ctrl selected the first tile');
+    Assert.IsFalse(Session.Designer.IsSelected(Session.Second),
+      'a drag without Ctrl selected the second tile');
+  finally
+    Session.Release;
+  end;
+end;
+
+procedure TDesignHitTestTests.ACtrlDragFromATileOnADataModuleSelectsInsteadOfMoving;
+var
+  Session: TIconSession;
+begin
+  Session.Build;
+  try
+    Assert.AreSame(Session.First, TileAt(Session.Document.Root, Point(52, 36)),
+      'the first tile is not where the test aims');
+    Session.Drag(Point(52, 36), Point(160, 40), MK_CONTROL);
+    Assert.AreEqual<TPoint>(Point(48, 32), TilePosition(Session.First),
+      'the marquee moved the first tile');
+    Assert.AreEqual<TPoint>(Point(144, 32), TilePosition(Session.Second),
+      'the marquee moved the second tile');
+    Assert.IsTrue(Session.Designer.IsSelected(Session.First),
+      'the first tile, where the marquee started, is not selected');
     Assert.IsTrue(Session.Designer.IsSelected(Session.Second),
       'the second tile touched by the rectangle is not selected');
     Assert.AreEqual(2, Session.Designer.SelectionCount, 'selection count');

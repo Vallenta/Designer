@@ -12,6 +12,7 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 - **Main window, pane sides** — Object Inspector on the Left in the View menu puts the object inspector on the left and the palette on the right, and the choice and the hidden panes are kept for the next start.
 - **Design surface, component under the mouse** — the component under the mouse shows its name and class in a hint, such as `Button1: TButton`, and an outline unless it is selected.
 - **Design surface, moving several components** — a drag of several selected components outlines each of them where it will drop, the grabbed component in a bold line and the others in a thin one.
+- **Design surface, selecting by rectangle** — a drag with Ctrl held draws a selection rectangle from any point of the design surface, such as over an edit field, and selects every component touched by the rectangle inside the container where the drag starts.
 
 ### Fixed
 - **Edit menu dialogs, high display scale** — the dialogs opened from the Edit menu show their text and controls in full at any display scale, such as 150%.

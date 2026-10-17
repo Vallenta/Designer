@@ -180,20 +180,8 @@ end;
 // Selects the tiles whose glyph the rectangle touches, the rule of the
 // marquee on a form; none selects the root.
 procedure TIconSurface.CommitMarquee;
-var
-  I: Integer;
-  Component: TComponent;
-  Hits: TArray<TComponent>;
 begin
-  Hits := nil;
-  for I := 0 to FDesigner.Root.ComponentCount - 1 do
-  begin
-    Component := FDesigner.Root.Components[I];
-    if IsNonVisual(Component) and
-      FMarquee.IntersectsWith(TileGlyphBounds(Component)) then
-      Hits := Hits + [Component];
-  end;
-  FDesigner.SelectMany(Hits);
+  FDesigner.SelectMany(TilesTouching(FDesigner.Root, FMarquee));
 end;
 
 procedure TIconSurface.UpdateCursor;
@@ -279,21 +267,16 @@ begin
     Exit;
   end;
   Target := TileAt(FDesigner.Root, Point(X, Y));
-  if ssShift in Shift then
-  begin
-    FDesigner.ToggleSelection(Target);
+  if not FDesigner.SelectPressed(Target, Shift) then
     Exit;
-  end;
-  if FDesigner.IsSelected(Target) then
-    FDesigner.MakePrimary(Target)
-  else
-    FDesigner.SelectComponent(Target);
-  if Target = nil then
+  if ssCtrl in Shift then
   begin
     FMarqueePending := True;
     FAnchor := Point(X, Y);
     Exit;
   end;
+  if Target = nil then
+    Exit;
   FDragPending := True;
   // ExternalGesture keeps GestureInFlight true for a drag the designer does
   // not run itself, blocking undo, redo and snapshot capture until MouseUp.
@@ -423,7 +406,7 @@ begin
         AbandonDrag;
         Invalidate;
       end
-      else if FMarqueeShown then
+      else if FMarqueePending then
         AbandonDrag
       else if FDesigner.ArmedItem <> nil then
       begin

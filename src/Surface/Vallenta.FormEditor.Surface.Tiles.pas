@@ -60,6 +60,10 @@ function TilePaintBounds(ACanvas: TCanvas; AComponent: TComponent): TRect;
 // order PaintTiles draws them in.
 function TileAt(ARoot: TComponent; const APoint: TPoint): TComponent;
 
+// Every tile of ARoot whose glyph overlaps ARect, in component order; a shared
+// edge alone does not count. Nil for a nil ARoot.
+function TilesTouching(ARoot: TComponent; const ARect: TRect): TArray<TComponent>;
+
 // Fills AArea with AColor and a grid dot every AGridSize pixels from
 // AArea.TopLeft, in one GDI fill; an AGridSize below 1 draws the fill only.
 // Leaves the pens, brushes, fonts and brush origin of ACanvas as they were.
@@ -263,6 +267,23 @@ begin
     Candidate := ARoot.Components[I];
     if IsNonVisual(Candidate) and TileBounds(Candidate).Contains(APoint) then
       Exit(Candidate);
+  end;
+end;
+
+function TilesTouching(ARoot: TComponent; const ARect: TRect): TArray<TComponent>;
+var
+  I: Integer;
+  Candidate: TComponent;
+begin
+  Result := nil;
+  if ARoot = nil then
+    Exit;
+  for I := 0 to ARoot.ComponentCount - 1 do
+  begin
+    Candidate := ARoot.Components[I];
+    if IsNonVisual(Candidate) and
+      ARect.IntersectsWith(TileGlyphBounds(Candidate)) then
+      Result := Result + [Candidate];
   end;
 end;
 

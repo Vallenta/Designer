@@ -248,7 +248,7 @@ type
     function DeepestDesignedAt(AFrom: TControl;
       const AScreen: TPoint): TControl;
     function ClickTarget(Sender: TControl): TComponent;
-    procedure BeginMoveDrag(Sender: TControl);
+    procedure BeginMoveDrag(Sender: TControl; Shift: TShiftState);
     procedure BeginCreateDrag(Sender: TControl);
     procedure ContinueCreateDrag;
     procedure EndCreateDrag;
@@ -272,7 +272,9 @@ type
     procedure EndDrag;
     function HandleKeyDown(CharCode: Word): Boolean;
     procedure SelectParent;
-    procedure BeginMarquee;
+    // Starts a marquee in AContainer, which selects among its children only:
+    // the tiles too when AContainer is the root.
+    procedure BeginMarquee(AContainer: TWinControl);
     procedure CommitMarquee;
     function ComputeMarqueeRect(const CursorPos: TPoint): TRect;
     function SelectedControls: TArray<TControl>;
@@ -424,6 +426,10 @@ type
     // Replaces the selection; the last entry becomes the primary and an empty
     // array selects the root.
     procedure SelectMany(const AComponents: TArray<TComponent>);
+    // Applies a left-button press on ATarget to the selection. Shift without
+    // Ctrl toggles ATarget and returns False; otherwise ATarget becomes the
+    // primary, a group holding it is kept, and the result is True.
+    function SelectPressed(ATarget: TComponent; AShift: TShiftState): Boolean;
     // True when AComponent is part of the current selection.
     function IsSelected(AComponent: TComponent): Boolean;
     // Number of selected components; at least 1 (the root).
@@ -1897,7 +1903,7 @@ begin
   case Message.Msg of
     WM_LBUTTONDOWN:
       begin
-        BeginMoveDrag(Sender);
+        BeginMoveDrag(Sender, KeysToShiftState(TWMMouse(Message).Keys));
         Result := True;
       end;
     WM_LBUTTONDBLCLK:
@@ -2201,8 +2207,8 @@ end;
 function TFormDesigner.AcceptingParent(AControl: TControl): TWinControl;
 begin
   // csAcceptsControls is advisory in the VCL, so the drop target is walked up
-  // to the nearest container. Frame interiors are skipped: their contents
-  // belong to the frame's own file.
+  // to the nearest container. Frame instances and their interiors are
+  // skipped: their contents belong to the frame's own file.
   Result := RootControl;
   while AControl <> nil do
   begin
@@ -2377,30 +2383,29 @@ begin
   Result := DeepestDesignedAt(Anchor, Where);
 end;
 
-procedure TFormDesigner.BeginMoveDrag(Sender: TControl);
+// Ctrl starts a marquee wherever the press lands, a control or a tile
+// included; the pressed component is selected first, as by a click.
+procedure TFormDesigner.BeginMoveDrag(Sender: TControl; Shift: TShiftState);
 var
   Target: TComponent;
+  Container: TWinControl;
 begin
   if FDragKind <> dkNone then
     Exit;
   DisarmGuides(gkNudge);
   FocusSurface;
   Target := ClickTarget(Sender);
-  if ssShift in KeyboardStateToShiftState then
+  if not SelectPressed(Target, Shift) then
+    Exit;
+  if ssCtrl in Shift then
   begin
-    ToggleSelection(Target);
+    if Target is TControl then
+      Container := AcceptingParent(TControl(Target))
+    else
+      Container := RootControl;
+    BeginMarquee(Container);
     Exit;
   end;
-  if Target = FRoot then
-  begin
-    SelectComponent(FRoot);
-    BeginMarquee;
-    Exit;
-  end;
-  if IsSelected(Target) then
-    MakePrimary(Target)
-  else
-    SelectComponent(Target);
   if (FSelected = FRoot) or IsPlaceholder(FSelected) or FGuarded then
     Exit;
   FDragKind := dkPending;
@@ -2452,57 +2457,52 @@ begin
   end;
 end;
 
-procedure TFormDesigner.BeginMarquee;
+procedure TFormDesigner.BeginMarquee(AContainer: TWinControl);
 var
-  Reference: TWinControl;
   Anchor: TPoint;
 begin
-  Reference := RootControl;
-  if (Reference = nil) or (FForm = nil) then
+  if (AContainer = nil) or (FForm = nil) then
     Exit;
   GetCursorPos(FDragAnchor);
-  Anchor := Reference.ScreenToClient(FDragAnchor);
-  FDragParent := Reference;
+  Anchor := AContainer.ScreenToClient(FDragAnchor);
+  FDragParent := AContainer;
   FDragOrigin := TRect.Create(Anchor, 0, 0);
   FDragRect := FDragOrigin;
   FDragKind := dkMarqueePending;
   SetCapture(FForm.Handle);
 end;
 
+// Cut to the container's client area: the marquee selects among the
+// container's children only, so it is never drawn around anything else.
 function TFormDesigner.ComputeMarqueeRect(const CursorPos: TPoint): TRect;
 var
   Corner: TPoint;
 begin
   Corner := FDragParent.ScreenToClient(CursorPos);
   Result := TRect.Create(FDragOrigin.TopLeft, Corner, True);
+  Result.Intersect(FDragParent.ClientRect);
 end;
 
+// A marquee touching nothing selects its container.
 procedure TFormDesigner.CommitMarquee;
 var
-  Root: TWinControl;
   I: Integer;
   Control: TControl;
-  Component: TComponent;
   Hits: TArray<TComponent>;
 begin
-  Root := RootControl;
-  if Root = nil then
-    Exit;
-  for I := 0 to Root.ControlCount - 1 do
+  for I := 0 to FDragParent.ControlCount - 1 do
   begin
-    Control := Root.Controls[I];
+    Control := FDragParent.Controls[I];
     if IsDesignedControl(Control) and
       FDragRect.IntersectsWith(Control.BoundsRect) then
       Hits := Hits + [Control];
   end;
-  for I := 0 to FRoot.ComponentCount - 1 do
-  begin
-    Component := FRoot.Components[I];
-    if IsNonVisual(Component) and
-      FDragRect.IntersectsWith(TileGlyphBounds(Component)) then
-      Hits := Hits + [Component];
-  end;
-  SelectMany(Hits);
+  if FDragParent = RootControl then
+    Hits := Hits + TilesTouching(FRoot, FDragRect);
+  if Hits = nil then
+    SelectComponent(FDragParent)
+  else
+    SelectMany(Hits);
 end;
 
 procedure TFormDesigner.ContinueDrag;
@@ -3395,6 +3395,18 @@ begin
   SurfaceSelectionChanged;
 end;
 
+function TFormDesigner.SelectPressed(ATarget: TComponent;
+  AShift: TShiftState): Boolean;
+begin
+  Result := not (ssShift in AShift) or (ssCtrl in AShift);
+  if not Result then
+    ToggleSelection(ATarget)
+  else if IsSelected(ATarget) then
+    MakePrimary(ATarget)
+  else
+    SelectComponent(ATarget);
+end;
+
 procedure TFormDesigner.MakePrimary(AComponent: TComponent);
 begin
   if (AComponent = FSelected) or (FSelection.IndexOf(AComponent) < 0) then
@@ -3735,7 +3747,8 @@ begin
     Exit;
   end;
   Primary := PrimaryGuideControl;
-  if (FGuideKeys <> []) and (FDragKind in [dkNone, dkPending]) and
+  if (FGuideKeys <> []) and
+    (FDragKind in [dkNone, dkPending, dkMarqueePending]) and
     (Primary <> nil) then
     FGuides.Show(Surface, AlignmentGuides(RootSpaceBounds(Primary),
       NeighbourRects(False)))

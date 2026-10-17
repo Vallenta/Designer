@@ -302,7 +302,8 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.DragOutlines` | The outlines shown during a drag: the primary's frame two pixels wide and a thinner outline for every other member of a moved group, in that member's own parent, tiles included, with a control or a tile as the primary; each member dropping on its outline; the outlines gone after a drop and after a cancel; no member outline during a resize, and none for a placeholder, which a move leaves in place. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.Hover` | The hover feedback: the component under the mouse outlined and named, the root showing nothing and a selected control named without an outline, a control cut by its container outlined where it shows, a tile outlined where its adorner runs, a claimed spot hovered with its control, a frame named by its declared class and a placeholder by the preserved one; a press, the wheel, a key other than Shift, Ctrl and Alt, the focus leaving, a grab handle, a selection change, an edit, a leave off the surface and a leave onto the root's caption ending it, and a leave onto another control of the surface keeping it; an armed palette item and a drag showing none; the same on a data module's icon canvas, which takes the outline off itself when it lets go of its designer; and the hint's stages, with the hint window shown for real through a subclass that allows it and runs the pauses itself. Moves the system cursor, and two cases show their document topmost without activating it, so an interactive desktop session is required |
 | `Tests.Tiles` | `IsNonVisual`, `TileAt` and `PaintDesignBackground`: which components of a root are drawn as tiles, a component written by a parent staying untiled before it has a parent, which tile a point hits, and where the grid dots land, also under a window or viewport origin moved the way a control's request for its parent's background moves it |
-| `Tests.DesignHitTest` | Which messages `IsDesignMsg` consumes and which are left to the control, which component a click resolves to, the parent of the selection chrome, the load-time `Modified` report, and the read-only guard. Moves the system cursor, so an interactive desktop session is required |
+| `Tests.DesignHitTest` | Which messages `IsDesignMsg` consumes and which are left to the control, which component a click resolves to, the parent of the selection chrome, the load-time `Modified` report, the read-only guard, and on a data module's icon canvas the marquee under Ctrl, a drag without Ctrl selecting no tile, a Ctrl+drag from a tile moving none, and the group drag. Moves the system cursor, so an interactive desktop session is required |
+| `Tests.Marquee` | The marquee on a form root: a Ctrl+drag from an edit, from an edit inside a panel, from a panel's background, from a tile and from the root's background, each selecting what it touches in its container and moving nothing; a panel's marquee taking none of the root's tiles and cut to the panel's client area; a marquee touching nothing selecting its container; a Ctrl+drag from inside a frame instance selecting the frame and its siblings; Ctrl+Shift drawing a marquee, a Ctrl+click selecting as a click does, and Shift read from the press's key flags; a drag on the background without Ctrl drawing no marquee, and a drag on an edit without Ctrl moving it. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.InspectorRows` | Which editing control a row offers: the pick list `paValueList` fills, and the ellipsis `paDialog` — or `paCustomDropDown` without `paValueList` — shows |
 | `Tests.MainMenu` | A main menu on a designed form: the verb offered by its component editor on the context menu, and an `Items` row that opens a dialog and does not expand. Then, on a shown document, a user's steps — the menu placed from the palette, the menu designer opened through the verb, the item selected by the menu designer captioned through the inspector's write bracket — after which no menu item is drawn as a tile and the band above the client area carries a painted menu bar, read from the window's own surface. Further cases type into the menu designer: two keys reach the inspector's `Caption` editor, which holds the focus, Enter writes the caption and activates the menu designer again, a key after Enter starts a fresh edit, and Escape discards it. A key on a read-only document, or on a row without free text, opens no editor and leaves the focus where it was, and the menu designer stays in front of the document window while the inspector takes a typed key. The cases opening the menu designer need the process to be allowed into the foreground, because the menu designer selects an item only once its window is activated. The editors come from the hosted menu designer package, whose texts follow the language of its resources and are not compared |
 | `Tests.DesignerDiscovery` | How a package reaches the designer from a component it holds: `FindRootDesigner` up the owner chain, the `IDesignerNotify` query, and the nil a component outside `csDesigning` produces |
@@ -790,9 +791,22 @@ align measures against the selection as a whole, not against the primary.
 Every member wears the eight grab handles: black and draggable on the primary,
 grey and inert on the rest, and an inert handle answers the hit test as
 transparent so the control under it still receives the click. Shift+click adds and
-removes, a drag on the background draws a marquee and takes what it touches
-(icon tiles included), and clicking a member of a group keeps the group and makes
-that member primary, so the whole group can be dragged as one.
+removes, a drag with Ctrl held draws a marquee, and clicking a member of a group
+keeps the group and makes that member primary, so the whole group can be dragged
+as one.
+
+**The marquee needs Ctrl, and starts on any component.** A drag with Ctrl held
+draws it from a control or a tile as much as from the background; a drag without
+Ctrl draws none. A grab handle keeps its resize, and a spot claimed by a control
+through `CM_DESIGNHITTEST` stays with that control. The marquee selects among the
+children of one container: the pressed control or its nearest parent that
+accepts child controls and is neither a frame instance nor inside one, the same
+container chosen by `AcceptingParent` for a component placed from the palette. It
+is cut to that container's client area, so everything it encloses can be
+selected. On the root it takes the icon tiles it touches as well, and a marquee
+touching nothing selects its container. The press selects what it lands on, as a
+click does, so a Ctrl+click without a drag is a click, and Ctrl+Shift draws a
+marquee rather than toggling. A data module's canvas follows the same rule.
 
 **The root is never part of a group.** It contains everything else, so a
 selection holding both it and its children would have no meaning; selecting it
@@ -847,6 +861,7 @@ a document opens.
 | Click | Select what is under the mouse; the root's background selects the root |
 | Drag | Move, snapped to another control's edge within four pixels and else to the grid, with a frame and the guide lines showing the result |
 | Drag a handle | Resize, the dragged edge snapped the same way, minimum 1×1 |
+| Ctrl+drag | Marquee: selects what the rectangle touches inside the container where the drag starts; see Selection and Handles |
 | Alt while dragging | Suspends grid and guide snapping for that gesture |
 | Arrow | Move by one grid step |
 | Ctrl+Arrow | Move by 1 px |
@@ -1192,11 +1207,12 @@ on, so both restore every pen, brush and font they touched.
 
 `TIconSurface` is a control this program implements in full, so it needs none of
 the designer hook machinery: it paints the tiles itself and drives the designer
-from its own mouse and keyboard handlers — select, drag with snap, nudge, Del,
-palette placement, hover, save. Its size comes from the module's design size, which is a
-defined property and therefore never reaches the property grid; the designer does
-not write it back. A dragged tile follows the mouse without the document turning
-dirty — the drop is the edit — and Esc during a drag restores the start position.
+from its own mouse and keyboard handlers — select, the marquee under Ctrl, drag
+with snap, nudge, Del, palette placement, hover, save. Its size comes from the
+module's design size, which is a defined property and therefore never reaches the
+property grid; the designer does not write it back. A dragged tile follows the
+mouse without the document turning dirty — the drop is the edit — and Esc during
+a drag restores the start position.
 
 The active VCL style is kept off the canvas: a design surface is not part of the
 application's appearance.

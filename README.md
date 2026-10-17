@@ -22,9 +22,10 @@ Delphi projects without leaving VS Code. Vallenta Designer provides its visual f
 
 ## What it does
 
-**Design surface.** Click to select, Shift+click to add and remove, and drag on the background
-for a marquee. A drag moves the selection snapped to another control's edge within reach, else
-to the grid, with Alt suspending both snaps for one gesture; the grab handles resize the primary
+**Design surface.** Click to select, Shift+click to add and remove, and drag with Ctrl held,
+from a component or the background, for a marquee inside the container where the drag starts.
+A drag moves the selection snapped to another control's edge within reach, else to the grid,
+with Alt suspending both snaps for one gesture; the grab handles resize the primary
 selection. Shift or Alt held shows a guide line along every edge the selection shares with any
 other control on the form, and the same lines follow a drag and a keyboard nudge. Arrow keys
 nudge by one grid step, Ctrl+arrow by one pixel and Shift+arrow resizes by one pixel. Esc selects
