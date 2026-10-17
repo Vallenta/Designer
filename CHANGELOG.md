@@ -2,7 +2,7 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
-## [0.8.3]
+## [0.8.3] - 2026-10-17
 
 ### Added
 - **Tab order and creation order, drag and drop** — an entry in the Tab Order and Creation Order dialogs moves to a new place when dragged with the mouse.
