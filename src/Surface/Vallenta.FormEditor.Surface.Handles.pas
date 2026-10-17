@@ -357,12 +357,16 @@ begin
   Edges[1] := TRect.Create(Area.Left, Area.Bottom - Thick, Area.Right, Area.Bottom);
   Edges[2] := TRect.Create(Area.Left, Area.Top, Area.Left + Thick, Area.Bottom);
   Edges[3] := TRect.Create(Area.Right - Thick, Area.Top, Area.Right, Area.Bottom);
+  // Parent first, bounds second: parenting into a design-mode form rescales a
+  // control not itself designed, with any bounds already set, to the PPI of
+  // the topmost form holding it.
   for I := Low(FStrips) to High(FStrips) do
   begin
+    if Appearing then
+      FStrips[I].Parent := Home;
     FStrips[I].SetBounds(Edges[I].Left, Edges[I].Top, Edges[I].Width, Edges[I].Height);
     if Appearing then
     begin
-      FStrips[I].Parent := Home;
       FStrips[I].Visible := True;
       FStrips[I].BringToFront;
     end;
@@ -455,8 +459,10 @@ begin
     if Shown = FStrips.Count then
       FStrips.Add(TFrameStrip.CreateStrip(GuideLineColor));
     Strip := FStrips[Shown];
-    Strip.SetBounds(Area.Left, Area.Top, Area.Width, Area.Height);
+    // Parented before the bounds are set, for the rescale noted in
+    // TDragFrame.ShowRect.
     Strip.Parent := Home;
+    Strip.SetBounds(Area.Left, Area.Top, Area.Width, Area.Height);
     Strip.Visible := True;
     Strip.BringToFront;
     Inc(Shown);

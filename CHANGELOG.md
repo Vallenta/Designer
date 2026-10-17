@@ -15,6 +15,7 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 - **Design surface, selecting by rectangle** — a drag with Ctrl held draws a selection rectangle from any point of the design surface, such as over an edit field, and selects every component touched by the rectangle inside the container where the drag starts.
 
 ### Fixed
+- **Alignment guides, high display scale** — the guide lines run along the shared edges at any display scale, such as 125%.
 - **Edit menu dialogs, high display scale** — the dialogs opened from the Edit menu show their text and controls in full at any display scale, such as 150%.
 - **Packages and recovery dialogs, high display scale** — the Packages dialog and the dialog offering unsaved work from an earlier session show their text and controls in full at any display scale, and the Packages dialog keeps its size and column widths.
 

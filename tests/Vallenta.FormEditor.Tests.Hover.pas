@@ -78,6 +78,8 @@ type
     procedure AHintFollowsTheMouseToTheNextTargetAfterTheShortPause;
     [Test]
     procedure AHintNotAllowedYetIsArmedAgainByTheNextMove;
+    [Test]
+    procedure TheFirstOutlineAfterOpeningLiesWhereTheNextOneDoes;
   end;
 
 implementation
@@ -1027,6 +1029,126 @@ begin
     Probe.Free;
     First.Free;
     Pauses.Restore;
+  end;
+end;
+
+// The rectangle the visible strip windows of AHost cover, in AHost's client
+// coordinates, read from the windows themselves; empty when none is visible.
+function ShownStrips(AHost: TWinControl): TRect;
+var
+  I: Integer;
+  Strip: TRect;
+begin
+  Result := TRect.Empty;
+  for I := 0 to AHost.ControlCount - 1 do
+    if (AHost.Controls[I] is TFrameStrip) and
+      TFrameStrip(AHost.Controls[I]).HandleAllocated and
+      IsWindowVisible(TFrameStrip(AHost.Controls[I]).Handle) then
+    begin
+      GetWindowRect(TFrameStrip(AHost.Controls[I]).Handle, Strip);
+      MapWindowPoints(0, AHost.Handle, Strip, 2);
+      if Result.IsEmpty then
+        Result := Strip
+      else
+        Result.Union(Strip);
+    end;
+end;
+
+// basic_form.dfm embedded in a scroll box of a shown window scaled to 120 PPI,
+// as a document window on a monitor at 125% holds it: Memo1 is hovered first,
+// then Button1, then Memo1 again. A control not itself designed, parented into
+// the embedded form, is scaled by the VCL to the PPI of that window, the
+// topmost form above it.
+procedure THoverTests.TheFirstOutlineAfterOpeningLiesWhereTheNextOneDoes;
+const
+  WindowPPI = 120;
+var
+  Saved: TPoint;
+  Log: TDesignLog;
+  Host: TForm;
+  Surface: TScrollBox;
+  Loader: TFormLoader;
+  Document: TDesignDocument;
+  Designer: TFormDesigner;
+  Hook: IDesignerHook;
+  Memo, Button: TControl;
+  First, Again: TRect;
+
+  procedure HoverOver(AControl: TControl);
+  var
+    Spot, Reached: TPoint;
+    Msg: TMessage;
+  begin
+    Spot := AControl.ClientToScreen(Point(20, 10));
+    SetCursorPos(Spot.X, Spot.Y);
+    GetCursorPos(Reached);
+    Assert.AreEqual<TPoint>(Spot, Reached,
+      'the premise: the cursor is where the case aims');
+    Msg := Default(TMessage);
+    Msg.Msg := WM_MOUSEMOVE;
+    Hook.IsDesignMsg(AControl, Msg);
+    AssertSame(AControl, Designer.Hover.Target,
+      Format('the premise: %s is hovered', [AControl.Name]));
+  end;
+
+begin
+  GetCursorPos(Saved);
+  BeginDesignerSession;
+  Log := TDesignLog.Create;
+  Host := TForm.CreateNew(nil);
+  Designer := nil;
+  Document := Default(TDesignDocument);
+  try
+    Host.SetBounds(0, 0, 900, 700);
+    Host.ScaleForPPI(WindowPPI);
+    Assert.AreEqual(WindowPPI, Host.PixelsPerInch,
+      'the premise: the window is scaled to 120 PPI');
+    Surface := TScrollBox.Create(Host);
+    Surface.Parent := Host;
+    Surface.Align := alClient;
+    Loader := TFormLoader.Create(Log);
+    try
+      Loader.Prepare(FixtureFile('basic_form.dfm'));
+      Document := CreateDesignDocument(Loader.RootKind);
+      Designer := TFormDesigner.Create(Document.HostForm, Document.Root, Log);
+      Loader.StreamInto(Document.Root);
+      Designer.AttachLoaded(FixtureFile('basic_form.dfm'),
+        Loader.ExtractEventMap, Loader.ExtractPreserved, Loader.ExtractFrames,
+        Loader.ExtractAncestor, Loader.LoadedState);
+      EmbedDesignedForm(Document.HostForm, Surface, Loader.LoadedState);
+    finally
+      Loader.Free;
+    end;
+    Designer.ShowPlaceholders;
+    Designer.BeginEditing;
+    Host.Visible := True;
+    SetWindowPos(Host.Handle, HWND_BOTTOM, 0, 0, 0, 0,
+      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+    Application.ProcessMessages;
+    if not Supports(Designer, IDesignerHook, Hook) then
+      raise Exception.Create('the designer answers no IDesignerHook');
+    Memo := TControl(Document.Root.FindComponent('Memo1'));
+    Button := TControl(Document.Root.FindComponent('Button1'));
+    Assert.IsTrue((Memo is TMemo) and (Button is TButton),
+      'the premise: the fixture holds Memo1 and Button1');
+    AssertRect(TRect.Create(24, 104, 209, 193), Memo.BoundsRect,
+      'the premise: the designed form keeps its streamed bounds');
+    HoverOver(Memo);
+    First := ShownStrips(Document.HostForm);
+    HoverOver(Button);
+    HoverOver(Memo);
+    Again := ShownStrips(Document.HostForm);
+    AssertRect(Memo.BoundsRect, Again, 'the outline does not run along Memo1');
+    AssertRect(Again, First,
+      'the first outline after opening does not lie where the next one does');
+  finally
+    Hook := nil;
+    SetCursorPos(Saved.X, Saved.Y);
+    Designer.Free;
+    if Document.Root <> nil then
+      FreeDesignDocument(Document);
+    Host.Free;
+    Log.Free;
   end;
 end;
 

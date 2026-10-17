@@ -82,6 +82,8 @@ type
     procedure AMoveEndingWithinReachOfASiblingEdgeDropsOnIt;
     [Test]
     procedure AMoveEndingBeyondReachDropsOnTheGrid;
+    [Test]
+    procedure TheFirstGuideLineAfterOpeningLiesWhereTheNextOneDoes;
   end;
 
 implementation
@@ -102,7 +104,9 @@ uses
   Vallenta.FormEditor.Streaming.Loader,
   Vallenta.FormEditor.Palette.Model,
   Vallenta.FormEditor.Surface.Guides,
-  Vallenta.FormEditor.Surface.FormDesigner;
+  Vallenta.FormEditor.Surface.Handles,
+  Vallenta.FormEditor.Surface.FormDesigner,
+  Vallenta.FormEditor.Tests.Environment;
 
 type
   TComponentAccess = class(TComponent);
@@ -727,6 +731,119 @@ begin
     Assert.AreEqual(40, Session.Aligned.Left, 'the drop did not land on the grid');
   finally
     Session.Release;
+  end;
+end;
+
+// The rectangle the visible strip windows of AHost cover, in AHost's client
+// coordinates, read from the windows themselves; empty when none is visible.
+function ShownStrips(AHost: TWinControl): TRect;
+var
+  I: Integer;
+  Strip: TRect;
+begin
+  Result := TRect.Empty;
+  for I := 0 to AHost.ControlCount - 1 do
+    if (AHost.Controls[I] is TFrameStrip) and
+      TFrameStrip(AHost.Controls[I]).HandleAllocated and
+      IsWindowVisible(TFrameStrip(AHost.Controls[I]).Handle) then
+    begin
+      GetWindowRect(TFrameStrip(AHost.Controls[I]).Handle, Strip);
+      MapWindowPoints(0, AHost.Handle, Strip, 2);
+      if Result.IsEmpty then
+        Result := Strip
+      else
+        Result.Union(Strip);
+    end;
+end;
+
+// basic_form.dfm embedded in a scroll box of a shown window scaled to 120 PPI,
+// as a document window on a monitor at 125% holds it. Button1 shares its left
+// edge with Edit1 and Memo1, so Shift shows one guide line; it is shown, taken
+// away with the key and shown again.
+procedure TGuideTests.TheFirstGuideLineAfterOpeningLiesWhereTheNextOneDoes;
+const
+  WindowPPI = 120;
+var
+  Log: TDesignLog;
+  Host: TForm;
+  Surface: TScrollBox;
+  Loader: TFormLoader;
+  Document: TDesignDocument;
+  Designer: TFormDesigner;
+  Hook: IDesignerHook;
+  Button: TComponent;
+  First, Again: TRect;
+
+  procedure SendKey(AMessage: Cardinal);
+  var
+    Msg: TMessage;
+  begin
+    Msg := Default(TMessage);
+    Msg.Msg := AMessage;
+    Msg.WParam := VK_SHIFT;
+    Hook.IsDesignMsg(Document.HostForm, Msg);
+  end;
+
+begin
+  BeginDesignerSession;
+  Log := TDesignLog.Create;
+  Host := TForm.CreateNew(nil);
+  Designer := nil;
+  Document := Default(TDesignDocument);
+  try
+    Host.SetBounds(0, 0, 900, 700);
+    Host.ScaleForPPI(WindowPPI);
+    Assert.AreEqual(WindowPPI, Host.PixelsPerInch,
+      'the premise: the window is scaled to 120 PPI');
+    Surface := TScrollBox.Create(Host);
+    Surface.Parent := Host;
+    Surface.Align := alClient;
+    Loader := TFormLoader.Create(Log);
+    try
+      Loader.Prepare(FixtureFile('basic_form.dfm'));
+      Document := CreateDesignDocument(Loader.RootKind);
+      Designer := TFormDesigner.Create(Document.HostForm, Document.Root, Log);
+      Loader.StreamInto(Document.Root);
+      Designer.AttachLoaded(FixtureFile('basic_form.dfm'),
+        Loader.ExtractEventMap, Loader.ExtractPreserved, Loader.ExtractFrames,
+        Loader.ExtractAncestor, Loader.LoadedState);
+      EmbedDesignedForm(Document.HostForm, Surface, Loader.LoadedState);
+    finally
+      Loader.Free;
+    end;
+    Designer.ShowPlaceholders;
+    Designer.BeginEditing;
+    Host.Visible := True;
+    SetWindowPos(Host.Handle, HWND_BOTTOM, 0, 0, 0, 0,
+      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+    Application.ProcessMessages;
+    if not Supports(Designer, IDesignerHook, Hook) then
+      raise Exception.Create('the designer answers no IDesignerHook');
+    Button := Document.Root.FindComponent('Button1');
+    Assert.IsTrue(Button is TButton, 'the premise: the fixture holds Button1');
+    Designer.SelectComponent(Button);
+    SendKey(WM_KEYDOWN);
+    Assert.AreEqual(1, Designer.GuideCount,
+      'the premise: the shared left edge shows one guide');
+    First := ShownStrips(Document.HostForm);
+    SendKey(WM_KEYUP);
+    Assert.AreEqual(0, Designer.GuideCount, 'the premise: the guide went with the key');
+    SendKey(WM_KEYDOWN);
+    Again := ShownStrips(Document.HostForm);
+    Assert.IsTrue(Again = TRect.Create(24, 24, 25, 193), Format(
+      'the guide line does not run along the shared left edge: got %d,%d,%d,%d',
+      [Again.Left, Again.Top, Again.Right, Again.Bottom]));
+    Assert.IsTrue(Again = First, Format('the first guide line after opening ' +
+      'does not lie where the next one does: expected %d,%d,%d,%d, got %d,%d,%d,%d',
+      [Again.Left, Again.Top, Again.Right, Again.Bottom,
+      First.Left, First.Top, First.Right, First.Bottom]));
+  finally
+    Hook := nil;
+    Designer.Free;
+    if Document.Root <> nil then
+      FreeDesignDocument(Document);
+    Host.Free;
+    Log.Free;
   end;
 end;
 
