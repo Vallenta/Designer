@@ -263,7 +263,8 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Shell.DialogScaling` | Scaling, placement and text measurement for the dialogs built in code: the monitor showing a dialog, the form scaled to its DPI, centering, the fit into a work area, and the height of wrapped text |
 | `Shell.AlignPalette` | `TAlignPalette`, the alignment bar above the design surface: one drawn button opening a menu of the ten align actions, each entry carrying a glyph and a caption, and at its right end a combo box of the installed VCL styles. The glyphs are drawn from geometry into an image list rather than loaded from bitmaps, so they stay sharp at any DPI and the program ships no artwork for them. The button is drawn rather than being a `TButton`, which would take the keyboard focus off the design surface; the combo box changes the style only through its open list and hands the focus back when the list closes. The strip holds no designer reference; a chosen entry raises `OnAlign`, a chosen style `OnStyleChosen`, and the window carries out both |
 | `Shell.Styles` | The VCL style of the designer's own windows: the styles the release installs, the choice kept for the release, the switch between them, the style applied at startup, whose warnings reach the session log once the core exists, and `KeepEraseOffScreen`, which keeps a pane control's background erase in its paint buffer |
-| `Shell.Layout` | `TLayoutStore` and `TDialogLayoutStore`: pane sizes, window size and resizable dialog geometry, as registry values under one key of this release. Sizes record the DPI they were measured at and are rescaled to the DPI they are read for |
+| `Shell.Layout` | `TLayoutStore` and `TDialogLayoutStore`: pane sizes, the sides of the palette and the inspector, which panes are shown, window size and resizable dialog geometry, as registry values under one key of this release. Sizes record the DPI they were measured at and are rescaled to the DPI they are read for |
+| `Shell.Zones` | `ShowZone` and `PlaceSideZones`: a pane zone shown, hidden or moved to the other side together with the splitter resizing it, in one realignment of the window (see Constraints and Pitfalls) |
 | `Shell.SplashWindow` + `.dfm` | `TSplashForm`, the start-up window: backdrop and mark as pictures the form resource carries, status line and progress bar as controls over them. Shown only by a start that becomes the core, driven from the `.dpr` and from the package load's progress, and closed before the message loop. The form scales with its monitor like the program's other windows, and the 800 x 470 backdrop is stretched with it |
 
 ### `tests` — the DUnitX suite, flat in one directory
@@ -283,7 +284,8 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.SourceFiles` | Which other form files a document is built from, and why each was read |
 | `Tests.Log` | The session log's ring buffer and the order in which a drop is reported, and a shown messages pane listing every row and selecting the last one once per burst of entries |
 | `Tests.RaisedDialogs` | A message box shown inside a bracket made topmost and reported, one shown outside left unchanged, nested brackets reporting to the innermost, and the hook removed with the outermost. Shows real message boxes, closed by a timer on the same thread |
-| `Tests.Layout` | The layout store: what a next start reads back, the rescale across a DPI change, and what a damaged value or DPI is refused with |
+| `Tests.Layout` | The layout store: what a next start reads back, the pane sides and the hidden panes among it, the rescale across a DPI change, what a damaged value or DPI is refused with, a store holding sizes only, and the pane sides written alone |
+| `Tests.Zones` | `ShowZone` and `PlaceSideZones` on a window shaped like a document window and never shown: the palette and the inspector on either side with their widths kept, a hidden zone moved across and shown on its new side, a zone shown again after the window shrank by more than its size, and the zone resized by a splitter drag, sent as mouse messages |
 | `Tests.Styles` | The styles a directory offers — the system style first, then name order, with a file that holds no style or repeats a name left out — the choice the store keeps, and a style change under an open document in a shown window: every window recreated, the designed controls still in the system style, and the document unmodified and saving the bytes it was opened from |
 | `Tests.Clipboard` | Copy, cut and paste: the fragment a selection writes, the names a paste counts up, the references that follow a rename and the ones that do not, the handler rule and its refusal on an uncoupled document, and a block split over collections, strings and binary data |
 | `Tests.ArgumentFile` | `ExpandConfigFileArgument`: one argument per non-empty line, file arguments appended after those already present, the option and any nested one removed, and how an unreadable file is reported |
@@ -323,18 +325,26 @@ resources. Only the *designed* root goes through the streaming machinery.
 | Zone | Pane |
 |---|---|
 | Top | Alignment bar |
-| Left | Component palette |
+| Left | Component palette, or the object inspector |
 | Centre | Scroll box hosting the document |
-| Right | Object inspector |
+| Right | Object inspector, or the component palette |
 | Bottom | Messages |
 
 The alignment bar is a fixed-height strip and has no size to remember; the
 other three are resizable and their sizes are persisted. Panes are frames
 created at runtime and parented into their zone, so the layout
 lives in one form resource and each pane stays self-contained. Pane and window
-sizes are persisted by `Shell.Layout` under one registry key of this release:
-every window reads it as it opens and writes it as it closes, so the next start
-gets the layout of the window closed last.
+sizes, and which panes are shown, are persisted by `Shell.Layout` under one
+registry key of this release: every window reads it as it opens and writes it
+as it closes, so the next start gets the layout of the window closed last.
+
+**Object Inspector on the Left**, in the View menu, exchanges the two side
+panes, each keeping its width. The choice applies to the whole process rather
+than to one window: the window in which it is made stores it at once, the core
+moves the panes of every other open window, and a window opened later reads it
+with the rest of the layout. The exchange changes the alignment of the two
+zones and their splitters and nothing else; the z-order on which a resize
+depends (see Constraints and Pitfalls) is the same on either side.
 
 **A window belongs to one document, and there are N of them.** State set up once
 per process belongs to the core above them; state belonging to one file belongs
@@ -399,7 +409,7 @@ Nothing here writes the IDE's own keys.
 |---|---|
 | `Packages` | `Configured` and `Disabled` subkeys naming package paths, and the `Discovery`, `AllowList`, `Exclude` and `HostedEditors` values |
 | `Palette` | `FavouriteGroups` and `FavouriteItems` subkeys, one value name per favourite page or class |
-| `Layout` | Pane widths and heights, window size and maximized state, and the `PPI` they were measured at |
+| `Layout` | Pane widths and heights, window size and maximized state, and the `PPI` they were measured at; `PaneSides`, 0 for the palette on the left and 1 for the object inspector on the left; and `PaletteVisible`, `InspectorVisible`, `MessagesVisible` and `AlignmentBarVisible` |
 | `Appearance` | `Style` — the file name of the chosen style, without a directory, or an empty string for the system style. Absent until a style is chosen |
 | `PackagesDialog` | Size and column widths of the package manager dialog |
 | `OrderDialog` | Size of the tab order and creation order dialog |
@@ -2648,6 +2658,26 @@ stage is exercised deliberately.
   window overlaps a sibling not yet moved, the one higher in the z-order shows.
   The side panes move into the surface's area and the messages pane into all
   three, so each has to lie above what it moves into.
+- **A zone and its splitter change visibility in one realignment.** The VCL
+  orders controls of one alignment by their current position, and a hidden
+  control keeps its position from before the window was resized. A zone on
+  the right or bottom edge, hidden while the window shrinks by more than its
+  own size and then shown in two steps, comes back with its splitter on the
+  outer edge, where the splitter resizes nothing. `Shell.Zones` places the
+  splitter on the zone's inner edge and changes both inside one
+  `DisableAlign`/`EnableAlign` bracket; a pane shown or moved by any other path
+  needs the same. `Tests.Zones` fails without it.
+- **A splitter never snaps its pane shut.** The three splitters of a document
+  window carry `AutoSnap = False`, so a drag stops at the splitter's minimum
+  size; a pane is hidden through the View menu instead. A zone on the left edge
+  at zero width shares its position with its splitter, and the next
+  realignment, a window resize among them, puts the splitter on the outer edge,
+  where it resizes nothing until the next start.
+- **`WM_SETREDRAW` with TRUE shows a hidden window.** Windows adds
+  `WS_VISIBLE` to a hidden window that receives it, while the VCL control goes
+  on reporting `Visible = False`. The pane hold around an undo restore
+  therefore skips a hidden zone; a new sender of the message needs the same
+  check.
 - **A comment that outlives its mechanism is worse than none.** The three found
   in the last audit each sat on the exact function a reader would go to first:
   one explaining a chrome detach that had become a sink, one describing a journal

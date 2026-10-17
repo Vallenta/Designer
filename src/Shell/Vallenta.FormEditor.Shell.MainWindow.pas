@@ -96,6 +96,8 @@ type
     ViewInspectorItem: TMenuItem;
     ViewMessagesItem: TMenuItem;
     ViewAlignPaletteItem: TMenuItem;
+    ViewSidesSeparator: TMenuItem;
+    ViewInspectorLeftItem: TMenuItem;
     ToolsMenu: TMenuItem;
     ToolsPackagesItem: TMenuItem;
     ActionList: TActionList;
@@ -116,6 +118,7 @@ type
     ToggleInspectorAction: TAction;
     ToggleMessagesAction: TAction;
     ToggleAlignPaletteAction: TAction;
+    InspectorLeftAction: TAction;
     PackagesAction: TAction;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
@@ -139,6 +142,7 @@ type
     procedure ToggleInspectorActionExecute(Sender: TObject);
     procedure ToggleMessagesActionExecute(Sender: TObject);
     procedure ToggleAlignPaletteActionExecute(Sender: TObject);
+    procedure InspectorLeftActionExecute(Sender: TObject);
     procedure PackagesActionExecute(Sender: TObject);
     procedure ActionListUpdate(Action: TBasicAction; var Handled: Boolean);
   private
@@ -149,6 +153,8 @@ type
     FOnDocumentActivated: TNotifyEvent;
     FOnDocumentSaved: TNotifyEvent;
     FOnDocumentDirtyChanged: TNotifyEvent;
+    FOnSidesChosen: TNotifyEvent;
+    FSides: TPaneSides;
     // Dirty state last reported through OnDocumentDirtyChanged. UpdateCaption
     // runs on every caption rebuild, the event only on a change.
     FReportedDirty: Boolean;
@@ -219,7 +225,7 @@ type
     function OwnsItsSize: Boolean;
     procedure RestoreLayout;
     procedure KeepLayout;
-    procedure ToggleZone(Zone: TPanel; Splitter: TSplitter);
+    procedure SetSides(AValue: TPaneSides);
     procedure AlignPaletteAction(Sender: TObject;
       AHorizontal: TAlignHorizontal; AVertical: TAlignVertical);
     procedure AlignPaletteQuery(Sender: TObject;
@@ -367,6 +373,13 @@ type
     // included: a restore installs a new designer whose flag never moved.
     property OnDocumentDirtyChanged: TNotifyEvent read FOnDocumentDirtyChanged
       write FOnDocumentDirtyChanged;
+    // Window edges to which the palette and the inspector are aligned.
+    // Setting it moves both panes and stores nothing.
+    property Sides: TPaneSides read FSides write SetSides;
+    // Fired after the user chose other sides in this window, once the choice
+    // is stored.
+    property OnSidesChosen: TNotifyEvent read FOnSidesChosen
+      write FOnSidesChosen;
   end;
 
 implementation
@@ -381,7 +394,8 @@ uses
   Vcl.Dialogs,
   Vallenta.FormEditor.Core.RaisedDialogs,
   Vallenta.FormEditor.Core.Settings,
-  Vallenta.FormEditor.Packages.ManagerDialog;
+  Vallenta.FormEditor.Packages.ManagerDialog,
+  Vallenta.FormEditor.Shell.Zones;
 
 const
   // Registry key below the settings root; one layout for all windows.
@@ -652,6 +666,11 @@ begin
   Result.WindowWidth := Width;
   Result.WindowHeight := Height;
   Result.WindowMaximized := WindowState = wsMaximized;
+  Result.Sides := FSides;
+  Result.PaletteVisible := PaletteZone.Visible;
+  Result.InspectorVisible := InspectorZone.Visible;
+  Result.MessagesVisible := MessagesZone.Visible;
+  Result.AlignmentBarVisible := FAlignPalette.Visible;
   if not HandleAllocated then
     Exit;
   Placement.length := SizeOf(Placement);
@@ -706,6 +725,11 @@ begin
     Height - ScaleValue(MinSurfaceHeight));
   FInspector.TreeHeight := Fitted(Layout.InspectorTreeHeight,
     Height - MessagesZone.Height - ScaleValue(MinTabsHeight));
+  Sides := Layout.Sides;
+  ShowZone(PaletteZone, PaletteSplitter, Layout.PaletteVisible);
+  ShowZone(InspectorZone, InspectorSplitter, Layout.InspectorVisible);
+  ShowZone(MessagesZone, MessagesSplitter, Layout.MessagesVisible);
+  FAlignPalette.Visible := Layout.AlignmentBarVisible;
 end;
 
 procedure TMainDesignerForm.KeepLayout;
@@ -733,14 +757,15 @@ begin
 end;
 
 // WM_SETREDRAW goes to the zones, not to the window: a message dialog must
-// still paint over a window that repaints normally.
+// still paint over a window that repaints normally. A hidden zone is skipped,
+// because WM_SETREDRAW with TRUE adds WS_VISIBLE to a hidden window.
 procedure TMainDesignerForm.HoldPanesStill(AHold: Boolean);
 const
   Painting: array [Boolean] of WPARAM = (1, 0);
 
   procedure Hold(AZone: TWinControl);
   begin
-    if not AZone.HandleAllocated then
+    if not AZone.HandleAllocated or not AZone.Visible then
       Exit;
     SendMessage(AZone.Handle, WM_SETREDRAW, Painting[AHold], 0);
     if not AHold then
@@ -1619,30 +1644,54 @@ begin
     FOnDocumentActivated(Self);
 end;
 
-procedure TMainDesignerForm.ToggleZone(Zone: TPanel; Splitter: TSplitter);
-begin
-  Zone.Visible := not Zone.Visible;
-  Splitter.Visible := Zone.Visible;
-end;
-
 procedure TMainDesignerForm.TogglePaletteActionExecute(Sender: TObject);
 begin
-  ToggleZone(PaletteZone, PaletteSplitter);
+  ShowZone(PaletteZone, PaletteSplitter, not PaletteZone.Visible);
 end;
 
 procedure TMainDesignerForm.ToggleInspectorActionExecute(Sender: TObject);
 begin
-  ToggleZone(InspectorZone, InspectorSplitter);
+  ShowZone(InspectorZone, InspectorSplitter, not InspectorZone.Visible);
 end;
 
 procedure TMainDesignerForm.ToggleMessagesActionExecute(Sender: TObject);
 begin
-  ToggleZone(MessagesZone, MessagesSplitter);
+  ShowZone(MessagesZone, MessagesSplitter, not MessagesZone.Visible);
 end;
 
 procedure TMainDesignerForm.ToggleAlignPaletteActionExecute(Sender: TObject);
 begin
   FAlignPalette.Visible := not FAlignPalette.Visible;
+end;
+
+procedure TMainDesignerForm.SetSides(AValue: TPaneSides);
+begin
+  FSides := AValue;
+  PlaceSideZones(FSides, PaletteZone, PaletteSplitter, InspectorZone,
+    InspectorSplitter);
+end;
+
+// Stored at once rather than with the layout on close: a window opened while
+// this one is still open reads the sides from the store.
+procedure TMainDesignerForm.InspectorLeftActionExecute(Sender: TObject);
+var
+  Store: TLayoutStore;
+begin
+  if FSides = psInspectorLeft then
+    Sides := psPaletteLeft
+  else
+    Sides := psInspectorLeft;
+  Store := TLayoutStore.Create(SettingsKey(LayoutSettingsKey));
+  try
+    Store.SaveSides(FSides);
+    if Store.LastError <> '' then
+      FLog.AddFmt(lsWarn, 'the pane sides could not be kept: %s',
+        [Store.LastError]);
+  finally
+    Store.Free;
+  end;
+  if Assigned(FOnSidesChosen) then
+    FOnSidesChosen(Self);
 end;
 
 // The strip holds no designer reference; this window runs the command named by
@@ -1786,6 +1835,7 @@ begin
   ToggleInspectorAction.Checked := InspectorZone.Visible;
   ToggleMessagesAction.Checked := MessagesZone.Visible;
   ToggleAlignPaletteAction.Checked := FAlignPalette.Visible;
+  InspectorLeftAction.Checked := FSides = psInspectorLeft;
   FAlignPalette.RefreshCommands;
 end;
 

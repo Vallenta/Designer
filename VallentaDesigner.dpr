@@ -70,6 +70,7 @@ uses
   Vallenta.FormEditor.Shell.AlignDialogs in 'src\Shell\Vallenta.FormEditor.Shell.AlignDialogs.pas',
   Vallenta.FormEditor.Shell.AlignPalette in 'src\Shell\Vallenta.FormEditor.Shell.AlignPalette.pas',
   Vallenta.FormEditor.Shell.Layout in 'src\Shell\Vallenta.FormEditor.Shell.Layout.pas',
+  Vallenta.FormEditor.Shell.Zones in 'src\Shell\Vallenta.FormEditor.Shell.Zones.pas',
   Vallenta.FormEditor.Surface.IconCanvas in 'src\Surface\Vallenta.FormEditor.Surface.IconCanvas.pas',
   Vallenta.FormEditor.Inspector.PropertyModel in 'src\Inspector\Vallenta.FormEditor.Inspector.PropertyModel.pas',
   Vallenta.FormEditor.Inspector.Grid in 'src\Inspector\Vallenta.FormEditor.Inspector.Grid.pas',

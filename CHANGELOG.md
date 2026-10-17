@@ -8,6 +8,7 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 - **Tab order and creation order, drag and drop** — an entry in the Tab Order and Creation Order dialogs moves to a new place when dragged with the mouse.
 - **Tab order and creation order, dialog size** — the dialog can be resized and opens at the size it was last given.
 - **Design surface, context menu** — the Delete entry shows its keyboard shortcut, Del.
+- **Main window, pane sides** — Object Inspector on the Left in the View menu puts the object inspector on the left and the palette on the right, and the choice and the hidden panes are kept for the next start.
 - **Design surface, component under the mouse** — the component under the mouse shows its name and class in a hint, such as `Button1: TButton`, and an outline unless it is selected.
 
 ### Fixed

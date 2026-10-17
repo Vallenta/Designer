@@ -15,22 +15,27 @@ unit Vallenta.FormEditor.Shell.Layout;
 interface
 
 type
-  // Pane and window sizes of one designer window, in pixels at the DPI passed
-  // to Load or Save.
+  // Window edges to which the palette and the inspector pane are aligned.
+  TPaneSides = (psPaletteLeft, psInspectorLeft);
+
+  // Pane sizes, pane arrangement and window size of one designer window;
+  // sizes in pixels at the DPI passed to Load or Save.
   TDesignerLayout = record
-    // Width of the palette pane, left of the design surface.
     PaletteWidth: Integer;
-    // Width of the inspector pane, right of the design surface.
     InspectorWidth: Integer;
     // Height of the component tree above the inspector's own splitter.
     InspectorTreeHeight: Integer;
-    // Height of the messages pane below the design surface.
     MessagesHeight: Integer;
     // Window size while not maximized.
     WindowWidth: Integer;
     WindowHeight: Integer;
     // True when the window was left maximized.
     WindowMaximized: Boolean;
+    Sides: TPaneSides;
+    PaletteVisible: Boolean;
+    InspectorVisible: Boolean;
+    MessagesVisible: Boolean;
+    AlignmentBarVisible: Boolean;
   end;
 
   // Reads and writes one designer window layout below HKEY_CURRENT_USER.
@@ -51,8 +56,11 @@ type
     // Writes every field of ALayout, creating the key if needed. APPI is the
     // DPI the sizes were measured at and is stored beside them.
     procedure Save(const ALayout: TDesignerLayout; APPI: Integer);
-    // Message from the last Load or Save, empty when it succeeded. Neither
-    // method raises, so this is the only signal of a failure.
+    // Writes the Sides field alone, creating the key if needed; every other
+    // stored value is left as it is.
+    procedure SaveSides(ASides: TPaneSides);
+    // Message from the last Load, Save or SaveSides, empty when it succeeded.
+    // None of them raises, so this is the only signal of a failure.
     property LastError: string read FLastError;
   end;
 
@@ -105,6 +113,11 @@ const
   WindowWidthValue = 'WindowWidth';
   WindowHeightValue = 'WindowHeight';
   WindowMaximizedValue = 'WindowMaximized';
+  SidesValue = 'PaneSides';
+  PaletteVisibleValue = 'PaletteVisible';
+  InspectorVisibleValue = 'InspectorVisible';
+  MessagesVisibleValue = 'MessagesVisible';
+  AlignmentBarVisibleValue = 'AlignmentBarVisible';
   WidthValue = 'Width';
   HeightValue = 'Height';
   ColumnValuePrefix = 'Column';
@@ -158,6 +171,18 @@ var
       Result := ADefault;
   end;
 
+  function StoredSides(ADefault: TPaneSides): TPaneSides;
+  var
+    Stored: Integer;
+  begin
+    Result := ADefault;
+    if not Registry.ValueExists(SidesValue) then
+      Exit;
+    Stored := Registry.ReadInteger(SidesValue);
+    if (Stored >= Ord(Low(TPaneSides))) and (Stored <= Ord(High(TPaneSides))) then
+      Result := TPaneSides(Stored);
+  end;
+
 begin
   FLastError := '';
   Result := ADefaults;
@@ -186,6 +211,15 @@ begin
         ADefaults.WindowHeight);
       Result.WindowMaximized := StoredFlag(WindowMaximizedValue,
         ADefaults.WindowMaximized);
+      Result.Sides := StoredSides(ADefaults.Sides);
+      Result.PaletteVisible := StoredFlag(PaletteVisibleValue,
+        ADefaults.PaletteVisible);
+      Result.InspectorVisible := StoredFlag(InspectorVisibleValue,
+        ADefaults.InspectorVisible);
+      Result.MessagesVisible := StoredFlag(MessagesVisibleValue,
+        ADefaults.MessagesVisible);
+      Result.AlignmentBarVisible := StoredFlag(AlignmentBarVisibleValue,
+        ADefaults.AlignmentBarVisible);
     finally
       Registry.Free;
     end;
@@ -217,7 +251,35 @@ begin
         Registry.WriteInteger(WindowWidthValue, ALayout.WindowWidth);
         Registry.WriteInteger(WindowHeightValue, ALayout.WindowHeight);
         Registry.WriteBool(WindowMaximizedValue, ALayout.WindowMaximized);
+        Registry.WriteInteger(SidesValue, Ord(ALayout.Sides));
+        Registry.WriteBool(PaletteVisibleValue, ALayout.PaletteVisible);
+        Registry.WriteBool(InspectorVisibleValue, ALayout.InspectorVisible);
+        Registry.WriteBool(MessagesVisibleValue, ALayout.MessagesVisible);
+        Registry.WriteBool(AlignmentBarVisibleValue,
+          ALayout.AlignmentBarVisible);
       end;
+    finally
+      Registry.Free;
+    end;
+  except
+    on E: Exception do
+      FLastError := E.Message;
+  end;
+end;
+
+procedure TLayoutStore.SaveSides(ASides: TPaneSides);
+var
+  Registry: TRegistry;
+begin
+  FLastError := '';
+  try
+    Registry := TRegistry.Create(KEY_READ or KEY_WRITE);
+    try
+      Registry.RootKey := HKEY_CURRENT_USER;
+      if not Registry.OpenKey(FKey, True) then
+        FLastError := Format('cannot open HKEY_CURRENT_USER\%s', [FKey])
+      else
+        Registry.WriteInteger(SidesValue, Ord(ASides));
     finally
       Registry.Free;
     end;

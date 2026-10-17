@@ -7,8 +7,8 @@
 unit Vallenta.FormEditor.Tests.Layout;
 
 // Covers TLayoutStore and TDialogLayoutStore: the defaults returned for an
-// absent key, the round trip through a reopened store, DPI rescaling, and the
-// stored values a load rejects as damage.
+// absent key, the round trip through a reopened store, DPI rescaling, the
+// stored values a load rejects as damage, and the pane sides written alone.
 //
 // Both fixtures write to HKEY_CURRENT_USER, under Tests subkeys of the
 // settings root rather than the keys the product reads, and delete them in
@@ -21,9 +21,9 @@ uses
   Vallenta.FormEditor.Shell.Layout;
 
 type
-  // TLayoutStore: pane sizes, window size and the maximized flag across a
-  // reopened store, rescaled to the reading DPI, with a damaged stored value
-  // leaving the default in place.
+  // TLayoutStore: pane sizes, pane sides and visibility, window size and the
+  // maximized flag across a reopened store, rescaled to the reading DPI, with a
+  // damaged stored value leaving the default in place.
   [TestFixture]
   TLayoutStoreTests = class
   private
@@ -53,6 +53,16 @@ type
     procedure AValueOfTheWrongKindLeavesTheDefaultsStanding;
     [Test]
     procedure AStoreThatWasOnlyReadLeavesNoKeyBehind;
+    [Test]
+    procedure TheSidesAndTheHiddenPanesComeBackAtTheNextStart;
+    [Test]
+    procedure AStoreHoldingOnlySizesShowsEveryPaneOnTheDefaultSides;
+    [Test]
+    procedure AnUnknownArrangementLeavesTheDefaultStanding;
+    [Test]
+    procedure TheSidesWrittenAloneLeaveTheOtherValuesAsTheyStand;
+    [Test]
+    procedure TheSidesWrittenIntoAnEmptyStoreAreReadBack;
   end;
 
   // TDialogLayoutStore: dialog size and column widths across a reopened
@@ -167,6 +177,7 @@ end;
 
 function DraggedLayout: TDesignerLayout;
 begin
+  Result := Default(TDesignerLayout);
   Result.PaletteWidth := 210;
   Result.InspectorWidth := 340;
   Result.InspectorTreeHeight := 260;
@@ -174,6 +185,11 @@ begin
   Result.WindowWidth := 1400;
   Result.WindowHeight := 900;
   Result.WindowMaximized := False;
+  Result.Sides := psPaletteLeft;
+  Result.PaletteVisible := True;
+  Result.InspectorVisible := True;
+  Result.MessagesVisible := True;
+  Result.AlignmentBarVisible := True;
 end;
 
 procedure TLayoutStoreTests.Setup;
@@ -187,6 +203,11 @@ begin
   FDefaults.MessagesHeight := 150;
   FDefaults.WindowWidth := 1100;
   FDefaults.WindowHeight := 700;
+  FDefaults.Sides := psPaletteLeft;
+  FDefaults.PaletteVisible := True;
+  FDefaults.InspectorVisible := True;
+  FDefaults.MessagesVisible := True;
+  FDefaults.AlignmentBarVisible := True;
 end;
 
 procedure TLayoutStoreTests.TearDown;
@@ -327,6 +348,97 @@ procedure TLayoutStoreTests.AStoreThatWasOnlyReadLeavesNoKeyBehind;
 begin
   FStore.Load(FDefaults, KeptPPI);
   Assert.IsFalse(KeyIsThere(TestKeyPath), 'reading creates nothing');
+  Assert.AreEqual('', FStore.LastError);
+end;
+
+procedure TLayoutStoreTests.TheSidesAndTheHiddenPanesComeBackAtTheNextStart;
+var
+  Dragged, Kept: TDesignerLayout;
+begin
+  Dragged := DraggedLayout;
+  Dragged.Sides := psInspectorLeft;
+  Dragged.PaletteVisible := False;
+  Dragged.MessagesVisible := False;
+  Dragged.AlignmentBarVisible := False;
+  FStore.Save(Dragged, KeptPPI);
+  Assert.AreEqual('', FStore.LastError);
+  Reopen;
+  Kept := FStore.Load(FDefaults, KeptPPI);
+  Assert.AreEqual(Ord(psInspectorLeft), Ord(Kept.Sides));
+  Assert.IsFalse(Kept.PaletteVisible, 'the palette stays hidden');
+  Assert.IsTrue(Kept.InspectorVisible, 'the inspector stays shown');
+  Assert.IsFalse(Kept.MessagesVisible, 'the messages stay hidden');
+  Assert.IsFalse(Kept.AlignmentBarVisible,
+    'the alignment bar stays hidden');
+  Assert.AreEqual('', FStore.LastError);
+end;
+
+// A store written before the sides and the visibility were kept holds the
+// sizes only.
+procedure TLayoutStoreTests.AStoreHoldingOnlySizesShowsEveryPaneOnTheDefaultSides;
+var
+  Kept: TDesignerLayout;
+begin
+  PutValue(TestKeyPath, 'PPI', KeptPPI);
+  PutValue(TestKeyPath, 'PaletteWidth', 210);
+  Kept := FStore.Load(FDefaults, KeptPPI);
+  Assert.AreEqual(210, Kept.PaletteWidth);
+  Assert.AreEqual(Ord(psPaletteLeft), Ord(Kept.Sides));
+  Assert.IsTrue(Kept.PaletteVisible and Kept.InspectorVisible and
+    Kept.MessagesVisible and Kept.AlignmentBarVisible,
+    'every pane is shown');
+  Assert.AreEqual('', FStore.LastError);
+end;
+
+procedure TLayoutStoreTests.AnUnknownArrangementLeavesTheDefaultStanding;
+var
+  Defaults: TDesignerLayout;
+begin
+  Defaults := FDefaults;
+  Defaults.Sides := psInspectorLeft;
+  PutValue(TestKeyPath, 'PaneSides', Ord(High(TPaneSides)) + 1);
+  Reopen;
+  Assert.AreEqual(Ord(psInspectorLeft),
+    Ord(FStore.Load(Defaults, KeptPPI).Sides),
+    'a value past the last arrangement is a damaged store');
+  PutValue(TestKeyPath, 'PaneSides', -1);
+  Reopen;
+  Assert.AreEqual(Ord(psInspectorLeft),
+    Ord(FStore.Load(Defaults, KeptPPI).Sides),
+    'and so is a negative one');
+  Assert.AreEqual('', FStore.LastError);
+end;
+
+procedure TLayoutStoreTests.TheSidesWrittenAloneLeaveTheOtherValuesAsTheyStand;
+var
+  Dragged, Kept: TDesignerLayout;
+begin
+  Dragged := DraggedLayout;
+  Dragged.MessagesVisible := False;
+  FStore.Save(Dragged, KeptPPI);
+  FStore.SaveSides(psInspectorLeft);
+  Assert.AreEqual('', FStore.LastError);
+  Reopen;
+  Kept := FStore.Load(FDefaults, KeptPPI);
+  Assert.AreEqual(Ord(psInspectorLeft), Ord(Kept.Sides));
+  Assert.AreEqual(Dragged.PaletteWidth, Kept.PaletteWidth);
+  Assert.AreEqual(Dragged.WindowWidth, Kept.WindowWidth);
+  Assert.IsFalse(Kept.MessagesVisible);
+  Assert.AreEqual('', FStore.LastError);
+end;
+
+procedure TLayoutStoreTests.TheSidesWrittenIntoAnEmptyStoreAreReadBack;
+var
+  Kept: TDesignerLayout;
+begin
+  FStore.SaveSides(psInspectorLeft);
+  Assert.AreEqual('', FStore.LastError);
+  Assert.IsTrue(KeyIsThere(TestKeyPath), 'the key is created');
+  Reopen;
+  Kept := FStore.Load(FDefaults, KeptPPI);
+  Assert.AreEqual(Ord(psInspectorLeft), Ord(Kept.Sides));
+  Assert.AreEqual(FDefaults.PaletteWidth, Kept.PaletteWidth,
+    'every other value is the default');
   Assert.AreEqual('', FStore.LastError);
 end;
 

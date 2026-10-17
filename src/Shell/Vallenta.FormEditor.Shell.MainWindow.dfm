@@ -25,12 +25,14 @@ object MainDesignerForm: TMainDesignerForm
     Height = 5
     Cursor = crVSplit
     Align = alBottom
+    AutoSnap = False
   end
   object PaletteSplitter: TSplitter
     Left = 180
     Top = 0
     Width = 5
     Height = 545
+    AutoSnap = False
   end
   object InspectorSplitter: TSplitter
     Left = 795
@@ -38,6 +40,7 @@ object MainDesignerForm: TMainDesignerForm
     Width = 5
     Height = 545
     Align = alRight
+    AutoSnap = False
   end
   object MessagesZone: TPanel
     Left = 0
@@ -165,6 +168,13 @@ object MainDesignerForm: TMainDesignerForm
         Action = ToggleAlignPaletteAction
         AutoCheck = True
       end
+      object ViewSidesSeparator: TMenuItem
+        Caption = '-'
+      end
+      object ViewInspectorLeftItem: TMenuItem
+        Action = InspectorLeftAction
+        AutoCheck = True
+      end
     end
     object ToolsMenu: TMenuItem
       Caption = '&Tools'
@@ -268,6 +278,11 @@ object MainDesignerForm: TMainDesignerForm
       Category = 'View'
       Caption = '&Alignment Bar'
       OnExecute = ToggleAlignPaletteActionExecute
+    end
+    object InspectorLeftAction: TAction
+      Category = 'View'
+      Caption = 'Object Inspector on the &Left'
+      OnExecute = InspectorLeftActionExecute
     end
     object PackagesAction: TAction
       Category = 'Tools'
