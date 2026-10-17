@@ -125,6 +125,9 @@ object MainDesignerForm: TMainDesignerForm
       object EditPasteItem: TMenuItem
         Action = PasteAction
       end
+      object EditDeleteItem: TMenuItem
+        Action = DeleteAction
+      end
       object EditSeparator: TMenuItem
         Caption = '-'
       end
@@ -228,6 +231,12 @@ object MainDesignerForm: TMainDesignerForm
       Caption = '&Paste'
       ShortCut = 16470
       OnExecute = PasteActionExecute
+    end
+    object DeleteAction: TAction
+      Category = 'Edit'
+      Caption = '&Delete'
+      ShortCut = 46
+      OnExecute = DeleteActionExecute
     end
     object BringToFrontAction: TAction
       Category = 'Edit'

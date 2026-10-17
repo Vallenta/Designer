@@ -519,6 +519,10 @@ type
     // and frame-held components are skipped; a lone placeholder is confirmed
     // in a dialog first.
     procedure DeleteSelection;
+    // True when DeleteSelection deletes something or offers to: a lone
+    // placeholder, or a component other than the root that is neither
+    // inherited nor held by a frame. False for a guarded document.
+    function CanDeleteSelection: Boolean;
     // True when the selection holds at least one component a copy can write.
     function CanCopySelection: Boolean;
     // The selection as the fragment text a copy writes, one block per
@@ -2776,6 +2780,21 @@ begin
     Parent := Parent.Parent;
   end;
   Result := False;
+end;
+
+function TFormDesigner.CanDeleteSelection: Boolean;
+var
+  Item: TComponent;
+begin
+  Result := False;
+  if FGuarded then
+    Exit;
+  if (FSelection.Count = 1) and IsPlaceholder(FSelected) then
+    Exit(True);
+  for Item in FSelection do
+    if (Item <> FRoot) and not IsPlaceholder(Item) and not IsInherited(Item) and
+       (FrameInstanceHolding(Item) = nil) then
+      Exit(True);
 end;
 
 procedure TFormDesigner.DeleteSelection;

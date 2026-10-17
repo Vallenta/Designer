@@ -60,6 +60,7 @@ uses
   Vallenta.FormEditor.Tests.OrderDialog in 'Vallenta.FormEditor.Tests.OrderDialog.pas',
   Vallenta.FormEditor.Tests.Dialogs in 'Vallenta.FormEditor.Tests.Dialogs.pas',
   Vallenta.FormEditor.Tests.Zones in 'Vallenta.FormEditor.Tests.Zones.pas',
+  Vallenta.FormEditor.Tests.Delete in 'Vallenta.FormEditor.Tests.Delete.pas',
   Vallenta.FormEditor.Tests.Hover in 'Vallenta.FormEditor.Tests.Hover.pas',
   Vallenta.FormEditor.Tests.DragOutlines in 'Vallenta.FormEditor.Tests.DragOutlines.pas';
 

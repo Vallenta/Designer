@@ -83,6 +83,7 @@ type
     EditCutItem: TMenuItem;
     EditCopyItem: TMenuItem;
     EditPasteItem: TMenuItem;
+    EditDeleteItem: TMenuItem;
     EditSeparator: TMenuItem;
     EditBringToFrontItem: TMenuItem;
     EditSendToBackItem: TMenuItem;
@@ -107,6 +108,7 @@ type
     CutAction: TAction;
     CopyAction: TAction;
     PasteAction: TAction;
+    DeleteAction: TAction;
     BringToFrontAction: TAction;
     SendToBackAction: TAction;
     AlignAction: TAction;
@@ -132,6 +134,7 @@ type
     procedure CutActionExecute(Sender: TObject);
     procedure CopyActionExecute(Sender: TObject);
     procedure PasteActionExecute(Sender: TObject);
+    procedure DeleteActionExecute(Sender: TObject);
     procedure BringToFrontActionExecute(Sender: TObject);
     procedure SendToBackActionExecute(Sender: TObject);
     procedure AlignActionExecute(Sender: TObject);
@@ -278,7 +281,6 @@ type
     procedure UpdateActionStates;
     procedure DesignerContextMenu(Sender: TObject);
     procedure SurfaceVerbClicked(Sender: TObject);
-    procedure SurfaceDeleteClicked(Sender: TObject);
   protected
     // Sets WndParent to 0 and adds WS_EX_APPWINDOW, giving each document its
     // own taskbar button; the main form is never shown.
@@ -291,6 +293,11 @@ type
     // scales the range, while the document keeps its size.
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
   public
+    // False for the Delete command's Del, which the menus show without
+    // matching: a form shortcut is matched before the focused control receives
+    // its key, and the design surface, the icon surface and every text box
+    // process Del themselves.
+    function IsShortCut(var Message: TWMKey): Boolean; override;
     // Scrolls the surface box with the wheel over it, sideways with Shift
     // held; the wheel elsewhere goes to the focused control. The box does not
     // scroll on the wheel itself, and the wheel messages of every control
@@ -1355,13 +1362,7 @@ begin
   Added('').Action := TabOrderAction;
   Added('').Action := CreationOrderAction;
   Added('-');
-  Item := Added('Delete');
-  // Displayed only: FSurfaceMenu is opened by Popup and is no control's
-  // PopupMenu, and the design surface processes Del in its own key map. As an
-  // action, main menu or PopupMenu shortcut, Del would be taken from the edit
-  // boxes in this window.
-  Item.ShortCut := Vcl.Menus.ShortCut(VK_DELETE, []);
-  Item.OnClick := SurfaceDeleteClicked;
+  Added('').Action := DeleteAction;
   // The action states are otherwise refreshed on idle, and on a fast
   // right-click no idle cycle runs between the press that selects and this
   // menu.
@@ -1406,10 +1407,17 @@ begin
     FDesigner.RunComponentVerb((Sender as TMenuItem).Tag);
 end;
 
-procedure TMainDesignerForm.SurfaceDeleteClicked(Sender: TObject);
+procedure TMainDesignerForm.DeleteActionExecute(Sender: TObject);
 begin
   if FDesigner <> nil then
     FDesigner.DeleteSelection;
+end;
+
+function TMainDesignerForm.IsShortCut(var Message: TWMKey): Boolean;
+begin
+  if ShortCutFromMessage(Message) = DeleteAction.ShortCut then
+    Exit(False);
+  Result := inherited IsShortCut(Message);
 end;
 
 procedure TMainDesignerForm.DesignerUndoRequested(Sender: TObject);
@@ -1824,6 +1832,7 @@ begin
   CutAction.Enabled := CopyAction.Enabled and (FDesigner <> nil) and
     not FDesigner.Guarded;
   PasteAction.Enabled := (FDesigner <> nil) and FDesigner.CanPaste;
+  DeleteAction.Enabled := (FDesigner <> nil) and FDesigner.CanDeleteSelection;
   AlignAction.Enabled := (FDesigner <> nil) and FDesigner.CanAlignSelection;
   SizeAction.Enabled := (FDesigner <> nil) and FDesigner.CanSizeSelection;
   BringToFrontAction.Enabled := (FDesigner <> nil) and
