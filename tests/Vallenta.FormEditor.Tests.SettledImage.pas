@@ -10,7 +10,8 @@ unit Vallenta.FormEditor.Tests.SettledImage;
 // last completed step and pushes as an undo entry when a change is reported
 // only after it was applied, the way a hosted design window reports one. The
 // cases check the undo stack, the dirty flag, GestureInFlight, tab orders and
-// the bytes a save writes.
+// the bytes a save writes. The group-move case moves the system cursor; an
+// interactive desktop session is required.
 //
 // TDesignSession replaces the document window: it calls CheckSynchronize for
 // the designer's deferred calls, which the message loop delivers in the
@@ -52,6 +53,8 @@ type
     [Test]
     procedure AControlAddedWhileTheHoverOutlineIsUpKeepsItsOwnTabOrder;
     [Test]
+    procedure AControlAddedWhileAGroupIsMovedKeepsItsOwnTabOrder;
+    [Test]
     procedure DraggingTheFramesBorderIsAGestureInFlight;
     [Test]
     procedure AChangeAfterAFrameDragIsStillRecorded;
@@ -66,6 +69,7 @@ uses
   System.Classes,
   System.IOUtils,
   System.TypInfo,
+  System.Generics.Collections,
   Vcl.Controls,
   Vcl.Forms,
   Vcl.StdCtrls,
@@ -615,6 +619,66 @@ begin
     Assert.AreEqual(ExpectedOrder, Integer(Added.TabOrder),
       'the control keeps a tab order that counts the hover outline');
   finally
+    Session.Free;
+  end;
+end;
+
+// The same for the outlines of a group being moved: four strip windows for
+// every member other than the primary, parented into the host while the drag
+// runs. Moves the system cursor and restores it.
+procedure TSettledImageTests.AControlAddedWhileAGroupIsMovedKeepsItsOwnTabOrder;
+const
+  ExpectedOrder = 3;
+var
+  Session: TDesignSession;
+  Hook: IDesignerHook;
+  Root: TComponent;
+  Primary: TControl;
+  Saved, Spot: TPoint;
+  Added: TButton;
+
+  procedure Send(AMessage: Cardinal; AWParam: WPARAM);
+  var
+    Msg: TMessage;
+  begin
+    Msg := Default(TMessage);
+    Msg.Msg := AMessage;
+    Msg.WParam := AWParam;
+    Hook.IsDesignMsg(Primary, Msg);
+  end;
+
+begin
+  BeginDesignerSession;
+  GetCursorPos(Saved);
+  Session := TDesignSession.Create(FixtureFile(Fixture));
+  try
+    Session.Beat;
+    if not Supports(Session.Designer, IDesignerHook, Hook) then
+      raise Exception.Create('the designer answers no IDesignerHook');
+    Root := Session.Designer.Root;
+    Primary := Root.FindComponent(ChangedComponent) as TControl;
+    Session.Designer.SelectMany([Root.FindComponent('Edit1'), Primary]);
+    Spot := Primary.ClientToScreen(Point(10, 10));
+    SetCursorPos(Spot.X, Spot.Y);
+    Send(WM_LBUTTONDOWN, 0);
+    SetCursorPos(Spot.X + 33, Spot.Y + 17);
+    Send(WM_MOUSEMOVE, 0);
+    Assert.IsTrue((Session.Designer.MemberFrames.Count = 1) and
+      (Session.Designer.MemberFrames[0].ShownIn <> nil),
+      'the premise: Edit1 is outlined while the control is added');
+    Added := TButton.Create(Root);
+    Added.Name := 'AddedButton';
+    Added.Parent := TWinControl(Root);
+    Session.WrittenFile;
+    Assert.AreEqual(ExpectedOrder, Integer(Added.TabOrder),
+      'the control keeps a tab order that counts the outlines of a moved group');
+    Send(WM_KEYDOWN, VK_ESCAPE);
+  finally
+    ReleaseCapture;
+    SetCursorPos(Saved.X, Saved.Y);
+    // Cleared before the designer is freed: the interface is not reference
+    // counted, so its finalization would call _Release on a freed object.
+    Hook := nil;
     Session.Free;
   end;
 end;

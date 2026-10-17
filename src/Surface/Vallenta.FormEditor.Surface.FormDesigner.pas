@@ -182,6 +182,7 @@ type
     FDragRect: TRect;
     FDragParent: TWinControl;
     FDragFrame: TDragFrame;
+    FMemberFrames: TObjectList<TDragFrame>;
     FGuides: TGuideLines;
     // Inputs currently arming the alignment guides. A bare Alt release is
     // swallowed while gkAlt is in the set.
@@ -291,6 +292,11 @@ type
     procedure CommitDrag;
     procedure CancelDrag;
     procedure ShowDragFrame;
+    // True for a component repositioned by a group move or nudge: a control
+    // or a tile that is neither the root nor a placeholder.
+    function MovesWithGroup(AItem: TComponent): Boolean;
+    procedure ShowMemberFrames;
+    procedure HideMemberFrames;
     // Client origin of AParent in the root surface's client space.
     function RootOrigin(AParent: TWinControl): TPoint;
     // Bounds of AControl in the root surface's client space.
@@ -629,6 +635,11 @@ type
     property GuideCount: Integer read GetGuideCount;
     // Outline and hint for the component under the mouse; read by the suite.
     property Hover: THoverFeedback read FHover;
+    // Outline of the drop rectangle of a move or resize; read by the suite.
+    property DragFrame: TDragFrame read FDragFrame;
+    // Outlines of the other members of a group being moved, shown while the
+    // move runs; read by the suite.
+    property MemberFrames: TObjectList<TDragFrame> read FMemberFrames;
     // The primary selection; the root when nothing else is selected.
     property Selected: TComponent read FSelected;
     // Palette item armed for placement; nil outside creation mode.
@@ -791,6 +802,7 @@ begin
   FIconProvider := IconProviderOver(TGenericGlyphProvider.Create);
   FHandles := THandleSet.Create(HandleDrag, PrimaryHandleColor);
   FDragFrame := TDragFrame.Create(FrameColor, FrameThickness);
+  FMemberFrames := TObjectList<TDragFrame>.Create(True);
   FGuides := TGuideLines.Create;
   FHover := THoverFeedback.Create;
   // Chrome is parented into the host window, never into a designed container:
@@ -1142,6 +1154,7 @@ begin
   FRootCanvas.Free;
   FTiles.Free;
   FDragFrame.Free;
+  FMemberFrames.Free;
   FGuides.Free;
   FHover.Free;
   FSecondaryHandles.Free;
@@ -1316,15 +1329,18 @@ begin
   FUndoStack.PushImage(Image, uoEditor, FSelected.Name);
 end;
 
-// Grab handles, drag frame, guide lines and the hover outline are entries in
+// Grab handles, drag frames, guide lines and the hover outline are entries in
 // their parent's tab list; streaming before they are sunk writes TabOrder
 // values that count them.
 procedure TFormDesigner.SinkChrome;
 var
   Handles: THandleSet;
+  Frame: TDragFrame;
 begin
   FHandles.SinkInTabOrder;
   FDragFrame.SinkInTabOrder;
+  for Frame in FMemberFrames do
+    Frame.SinkInTabOrder;
   FGuides.SinkInTabOrder;
   FHover.SinkInTabOrder;
   if FTiles <> nil then
@@ -2518,6 +2534,7 @@ begin
   if FDragKind <> dkResize then
     ReleaseCapture;
   FDragFrame.Hide;
+  HideMemberFrames;
   Kind := FDragKind;
   // FDragKind is cleared even when committing raises: applying bounds runs
   // the control's own OnResize, and a gesture left in flight would block undo
@@ -2655,7 +2672,7 @@ begin
   Moved := False;
   for Item in FSelection do
   begin
-    if (Item = FRoot) or IsPlaceholder(Item) then
+    if not MovesWithGroup(Item) then
       Continue;
     if Item is TControl then
     begin
@@ -2663,7 +2680,7 @@ begin
       Moved := ApplyBounds(Target, Target.Left + DX, Target.Top + DY,
         Target.Width, Target.Height) or Moved;
     end
-    else if IsNonVisual(Item) then
+    else
     begin
       Position := TilePosition(Item);
       Moved := MoveTile(Item, Position.X + DX, Position.Y + DY) or Moved;
@@ -3504,11 +3521,75 @@ begin
     Result.Bottom := Result.Top + 1;
 end;
 
+// The member outlines come first: a strip window is raised when it appears,
+// so the primary's frame stays above an overlapping member outline.
 procedure TFormDesigner.ShowDragFrame;
 begin
+  if FDragKind = dkMove then
+    ShowMemberFrames;
   if FDragParent <> nil then
     FDragFrame.ShowRect(FDragParent, FDragRect);
   RefreshGuides;
+end;
+
+function TFormDesigner.MovesWithGroup(AItem: TComponent): Boolean;
+begin
+  Result := (AItem <> FRoot) and not IsPlaceholder(AItem) and
+    ((AItem is TControl) or IsNonVisual(AItem));
+end;
+
+// One outline for every other member accepted by MovesWithGroup, at the drag
+// frame's offset and in the member's own parent: a tile's glyph in the root's
+// client space, a control's bounds in its parent's; a control without a parent
+// gets none. The outlines are re-targeted on every mouse move rather than
+// rebuilt, so an unchanged one is not redrawn.
+procedure TFormDesigner.ShowMemberFrames;
+var
+  DX, DY, Used: Integer;
+  Item: TComponent;
+  Parent: TWinControl;
+  Bounds: TRect;
+  Frame: TDragFrame;
+begin
+  DX := FDragRect.Left - FDragOrigin.Left;
+  DY := FDragRect.Top - FDragOrigin.Top;
+  Used := 0;
+  for Item in FSelection do
+  begin
+    if (Item = FSelected) or not MovesWithGroup(Item) then
+      Continue;
+    if Item is TControl then
+    begin
+      Parent := TControl(Item).Parent;
+      Bounds := TControl(Item).BoundsRect;
+    end
+    else
+    begin
+      Parent := RootControl;
+      Bounds := TileGlyphBounds(Item);
+    end;
+    if Parent = nil then
+      Continue;
+    Bounds.Offset(DX, DY);
+    if Used = FMemberFrames.Count then
+    begin
+      Frame := TDragFrame.Create(FrameColor, MemberFrameThickness);
+      Frame.Chrome := FForm;
+      FMemberFrames.Add(Frame);
+    end;
+    FMemberFrames[Used].ShowRect(Parent, Bounds);
+    Inc(Used);
+  end;
+  while FMemberFrames.Count > Used do
+    FMemberFrames.Delete(FMemberFrames.Count - 1);
+end;
+
+procedure TFormDesigner.HideMemberFrames;
+var
+  Frame: TDragFrame;
+begin
+  for Frame in FMemberFrames do
+    Frame.Hide;
 end;
 
 { alignment guides }
@@ -3882,7 +3963,7 @@ begin
   Moved := False;
   for Item in FSelection do
   begin
-    if (Item = FRoot) or IsPlaceholder(Item) then
+    if not MovesWithGroup(Item) then
       Continue;
     if Item is TControl then
     begin
@@ -3890,7 +3971,7 @@ begin
       Moved := ApplyBounds(Control, Control.Left + DX, Control.Top + DY,
         Control.Width, Control.Height) or Moved;
     end
-    else if IsNonVisual(Item) then
+    else
     begin
       Position := TilePosition(Item);
       Moved := MoveTile(Item, Position.X + DX, Position.Y + DY) or Moved;
@@ -3910,6 +3991,7 @@ begin
   if FDragKind <> dkResize then
     ReleaseCapture;
   FDragFrame.Hide;
+  HideMemberFrames;
   FDragKind := dkNone;
   RefreshGuides;
   GestureEnded;

@@ -86,8 +86,8 @@ type
 
   // Rectangle outline drawn as four edge windows. Used as feedback during a
   // move, resize, marquee or component-creation gesture, which changes no
-  // bounds before the drop, and as the outline of the component under the
-  // mouse.
+  // bounds before the drop, as the thinner outline of every other member of
+  // a group being moved, and as the outline of the component under the mouse.
   TDragFrame = class
   private
     FStrips: array [0 .. 3] of TFrameStrip;
@@ -116,6 +116,9 @@ type
     property ShownIn: TWinControl read FParent;
     // Rectangle shown, in ShownIn's client coordinates; empty while hidden.
     property ShownRect: TRect read FBounds;
+    // Edge width in pixels given to the constructor; a thinner rectangle
+    // shows thinner edges.
+    property Thickness: Integer read FThickness;
   end;
 
   // Alignment guide lines drawn as strip windows of GuideThickness, one per
@@ -189,6 +192,7 @@ procedure SinkBehindSiblings(AWindow: TWinControl);
 const
   HandleSize = 5;
   FrameThickness = 2;
+  MemberFrameThickness = 1;
   GuideThickness = 1;
   HoverThickness = 1;
 
