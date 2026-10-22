@@ -50,6 +50,8 @@ type
     procedure ARenamedComponentKeepsItsFieldUnderTheNewName;
     [Test]
     procedure AComponentNamesItsOwnClassAndTheUnitItComesFrom;
+    [Test]
+    procedure AComponentOfTheUsersOwnClassNamesTheUnitDeclaringIt;
   end;
 
 implementation
@@ -58,6 +60,10 @@ uses
   System.Classes,
   System.SysUtils,
   Vcl.Controls;
+
+type
+  // A component class declared outside the runtime library and the VCL.
+  TMyComponent = class(TComponent);
 
 function Field(const AName, AType, AUnit: string): TFieldEntry;
 begin
@@ -336,6 +342,25 @@ begin
   end;
   Assert.AreEqual('Vcl.Controls', TControl.UnitName,
     'a dotted unit name did not survive being read off the class');
+end;
+
+// A class declared outside the runtime library names the unit declaring it.
+procedure TFieldDiffTests.AComponentOfTheUsersOwnClassNamesTheUnitDeclaringIt;
+var
+  Component: TMyComponent;
+  Entry: TFieldEntry;
+begin
+  Component := TMyComponent.Create(nil);
+  try
+    Component.Name := 'MyComponent1';
+    Entry := FieldOf(Component);
+    Assert.AreEqual('TMyComponent', Entry.TypeName,
+      'the field did not take the component''s class');
+    Assert.AreEqual('Vallenta.FormEditor.Tests.FieldDiff', Entry.UnitName,
+      'the unit asked for is not the one declaring the component''s class');
+  finally
+    Component.Free;
+  end;
 end;
 
 initialization
