@@ -103,6 +103,7 @@ implementation
 
 uses
   System.Generics.Defaults,
+  Vallenta.FormEditor.Streaming.ExplicitBounds,
   Vallenta.FormEditor.Streaming.TextSpans;
 
 function WriteOneComponent(AComponent, ARoot: TComponent;
@@ -280,6 +281,7 @@ procedure TFragmentReader.HandleSetName(Reader: TReader; Component: TComponent;
 var
   Wanted: string;
 begin
+  KeepExplicitBounds(Component);
   FOldNames.AddOrSetValue(Component, Name);
   Wanted := '';
   if Assigned(FNaming) then

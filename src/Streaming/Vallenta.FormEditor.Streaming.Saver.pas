@@ -32,14 +32,23 @@ type
   // file replacement itself surfaces as EOSError.
   EFormSaveError = class(Exception);
 
+  // What a save leaves out of the written file, beyond the values the filer
+  // omits as defaults.
+  TSaveOption = (
+    soOmitExplicitBounds); // ExplicitLeft, ExplicitTop, ExplicitWidth, ExplicitHeight
+  // A set of TSaveOption; [] writes the document in full.
+  TSaveOptions = set of TSaveOption;
+
 // Writes the designed root to FileName as text DFM, replacing the file in one
 // step. State supplies the declared root class name, which the stub cannot,
 // and the load-time ActiveControl the write is checked against; Frames and
 // Ancestor are the diff bases, Preserved the verbatim spans spliced back in.
-// EventMap is required; Frames, Preserved and Ancestor may be nil.
+// EventMap is required; Frames, Preserved and Ancestor may be nil. Options
+// apply to the preserved spans as well.
 procedure SaveDesignedForm(Root: TComponent; EventMap: TEventNameMap;
   const State: TLoadedFormState; Frames: TFrameInstances;
-  Preserved: TPreservedModel; Ancestor: TComponent; const FileName: string);
+  Preserved: TPreservedModel; Ancestor: TComponent; const FileName: string;
+  Options: TSaveOptions = []);
 
 // The document as text DFM in a stream the caller frees, without touching a
 // file. Neither the declared root class name nor the preserved spans are put
@@ -68,6 +77,7 @@ uses
   System.Math,
   System.IOUtils,
   Vallenta.FormEditor.Surface.FormDesigner,
+  Vallenta.FormEditor.Streaming.ExplicitBounds,
   Vallenta.FormEditor.Streaming.TextSpans,
   Vallenta.FormEditor.Streaming.RootClassifier;
 
@@ -238,10 +248,12 @@ end;
 
 procedure SaveDesignedForm(Root: TComponent; EventMap: TEventNameMap;
   const State: TLoadedFormState; Frames: TFrameInstances;
-  Preserved: TPreservedModel; Ancestor: TComponent; const FileName: string);
+  Preserved: TPreservedModel; Ancestor: TComponent; const FileName: string;
+  Options: TSaveOptions);
 var
   Binary, Patched, Text: TMemoryStream;
   Insertions: TArray<TDfmInsertion>;
+  Written: string;
 begin
   CheckLoadedState(Root, State);
 
@@ -251,7 +263,8 @@ begin
     try
       if Preserved <> nil then
         Insertions := Preserved.Insertions;
-      if (Length(Insertions) = 0) and ((Frames = nil) or (Frames.Count = 0)) then
+      if (Length(Insertions) = 0) and ((Frames = nil) or (Frames.Count = 0)) and
+        (Options = []) then
       begin
         Text := TMemoryStream.Create;
         try
@@ -262,8 +275,12 @@ begin
         end;
       end
       else
-        WriteTextAtomically(SpliceDfmText(DesignedFormText(Patched, Frames),
-          Insertions), FileName);
+      begin
+        Written := SpliceDfmText(DesignedFormText(Patched, Frames), Insertions);
+        if soOmitExplicitBounds in Options then
+          Written := OmitExplicitBounds(Written);
+        WriteTextAtomically(Written, FileName);
+      end;
     finally
       Patched.Free;
     end;

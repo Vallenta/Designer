@@ -39,6 +39,7 @@ uses
   Vallenta.FormEditor.Palette.Model,
   Vallenta.FormEditor.Streaming.Preserved,
   Vallenta.FormEditor.Streaming.RootClassifier,
+  Vallenta.FormEditor.Streaming.Saver,
   Vallenta.FormEditor.Surface.Handles,
   Vallenta.FormEditor.Surface.Guides,
   Vallenta.FormEditor.Surface.Hover,
@@ -129,6 +130,7 @@ type
     FIconProvider: IPaletteIconProvider;
     FLog: TDesignLog;
     FFileName: string;
+    FSaveOptions: TSaveOptions;
     FEventMap: TEventNameMap;
     FPreserved: TPreservedModel;
     FFrames: TFrameInstances;
@@ -227,6 +229,7 @@ type
     procedure SurfaceSelectionChanged;
     procedure NotifyCommands;
     procedure SinkChrome;
+    procedure WriteDocument(const APath: string; AOptions: TSaveOptions);
     procedure DeletePlaceholder(APiece: TPreservedPiece);
     procedure DropPreservedIn(AComponent: TComponent);
     procedure ForgetFramesIn(AComponent: TComponent);
@@ -611,12 +614,13 @@ type
     // the root's modal sizing loop runs. Undo, redo, snapshot capture and the
     // recovery journal wait for it to clear.
     function GestureInFlight: Boolean;
-    // Writes the document to its file, clears the dirty flag and raises
-    // OnSaved. Refused for a guarded document; a failed write is logged and
-    // shown in a dialog. False in both cases.
+    // Writes the document to its file under SaveOptions, clears the dirty
+    // flag and raises OnSaved. Refused for a guarded document; a failed write
+    // is logged and shown in a dialog. False in both cases.
     function Save: Boolean;
     // Writes the document to APath through the regular save pipeline without
-    // touching the dirty flag, the log or any dialog; failures raise.
+    // touching the dirty flag, the log or any dialog; failures raise. Writes
+    // the document in full, whatever SaveOptions holds.
     procedure WriteTo(const APath: string);
     // Prompts to save a dirty document; False when the prompt is cancelled or
     // the save fails.
@@ -659,6 +663,8 @@ type
     property ArmedItem: TPaletteItem read FArmedItem;
     // Path of the loaded form file.
     property FileName: string read FFileName;
+    // What Save leaves out of the file; [] until set.
+    property SaveOptions: TSaveOptions read FSaveOptions write FSaveOptions;
     // Handler-name map for the document's events; freed with the designer.
     property EventMap: TEventNameMap read FEventMap;
     // Blocks the load could not read, kept verbatim; freed with the designer.
@@ -785,7 +791,7 @@ uses
   Vcl.Clipbrd,
   Vcl.Dialogs,
   Vcl.Menus,
-  Vallenta.FormEditor.Streaming.Saver,
+  Vallenta.FormEditor.Streaming.ExplicitBounds,
   Vallenta.FormEditor.Streaming.TextSpans,
   Vallenta.FormEditor.Packages.Host,
   Vallenta.FormEditor.Packages.Icons;
@@ -2265,6 +2271,7 @@ begin
   PushUndo(uoCreate);
   try
     NewControl := AItem.ControlClass.Create(FRoot);
+    KeepExplicitBounds(NewControl);
     NewControl.Name := UniqueName(AItem.DisplayName);
     NewControl.Parent := AParent;
     Placement := ABounds;
@@ -4645,11 +4652,17 @@ end;
 
 { save and close }
 
-procedure TFormDesigner.WriteTo(const APath: string);
+procedure TFormDesigner.WriteDocument(const APath: string;
+  AOptions: TSaveOptions);
 begin
   SinkChrome;
   SaveDesignedForm(FRoot, FEventMap, FLoadedState, FFrames, FPreserved,
-    FAncestor.Root, APath);
+    FAncestor.Root, APath, AOptions);
+end;
+
+procedure TFormDesigner.WriteTo(const APath: string);
+begin
+  WriteDocument(APath, []);
 end;
 
 function TFormDesigner.Save: Boolean;
@@ -4663,7 +4676,7 @@ begin
     Exit;
   end;
   try
-    WriteTo(FFileName);
+    WriteDocument(FFileName, FSaveOptions);
     MarkDirty(False);
     Result := True;
     if FLog <> nil then

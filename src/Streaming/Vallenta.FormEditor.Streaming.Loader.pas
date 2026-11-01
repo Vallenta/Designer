@@ -278,7 +278,8 @@ implementation
 uses
   Winapi.Windows,
   Vallenta.FormEditor.Core.ComponentRegistry,
-  Vallenta.FormEditor.Core.SearchPath;
+  Vallenta.FormEditor.Core.SearchPath,
+  Vallenta.FormEditor.Streaming.ExplicitBounds;
 
 type
   // Access to protected members of TComponent and TCustomForm.
@@ -624,9 +625,13 @@ begin
   TComponentAccess(Component).SetInline(True);
 end;
 
+// Fires once per component the reader creates, before its properties are read
+// and before it has a window; an inherited component was named in the pass
+// that created it.
 procedure TFormLoader.HandleSetName(Reader: TReader; Component: TComponent;
   var Name: string);
 begin
+  KeepExplicitBounds(Component);
   // Properties precede nested components in every block, so the component
   // named last is the one whose properties are being read.
   FCurrentComponent := Name;

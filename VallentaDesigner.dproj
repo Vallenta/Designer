@@ -134,6 +134,7 @@
         <DCCReference Include="src\Surface\Vallenta.FormEditor.Surface.TileLayer.pas"/>
         <DCCReference Include="src\Streaming\Vallenta.FormEditor.Streaming.RootClassifier.pas"/>
         <DCCReference Include="src\Streaming\Vallenta.FormEditor.Streaming.TextSpans.pas"/>
+        <DCCReference Include="src\Streaming\Vallenta.FormEditor.Streaming.ExplicitBounds.pas"/>
         <DCCReference Include="src\Streaming\Vallenta.FormEditor.Streaming.Preserved.pas"/>
         <DCCReference Include="src\Streaming\Vallenta.FormEditor.Streaming.Frames.pas"/>
         <DCCReference Include="src\Streaming\Vallenta.FormEditor.Streaming.Ancestors.pas"/>
@@ -146,6 +147,7 @@
         <DCCReference Include="src\Shell\Vallenta.FormEditor.Shell.AlignDialogs.pas"/>
         <DCCReference Include="src\Shell\Vallenta.FormEditor.Shell.AlignPalette.pas"/>
         <DCCReference Include="src\Shell\Vallenta.FormEditor.Shell.Layout.pas"/>
+        <DCCReference Include="src\Shell\Vallenta.FormEditor.Shell.SaveSettings.pas"/>
         <DCCReference Include="src\Shell\Vallenta.FormEditor.Shell.Zones.pas"/>
         <DCCReference Include="src\Surface\Vallenta.FormEditor.Surface.IconCanvas.pas"/>
         <DCCReference Include="src\Inspector\Vallenta.FormEditor.Inspector.PropertyModel.pas"/>

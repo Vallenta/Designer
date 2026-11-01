@@ -290,7 +290,8 @@ uses
   VCLEditors,
   PicEdit,
   StrEdit,
-  Vallenta.FormEditor.Packages.Host;
+  Vallenta.FormEditor.Packages.Host,
+  Vallenta.FormEditor.Streaming.ExplicitBounds;
 
 var
   StandardEditorsInstalled: Boolean = False;
@@ -705,6 +706,7 @@ function TVallentaDesigner.CreateComponent(ComponentClass: TComponentClass;
   Parent: TComponent; Left, Top, Width, Height: Integer): TComponent;
 begin
   Result := ComponentClass.Create(FRoot);
+  KeepExplicitBounds(Result);
   Result.Name := UniqueName(ComponentClass.ClassName);
   if (Result is TControl) and (Parent is TWinControl) then
   begin

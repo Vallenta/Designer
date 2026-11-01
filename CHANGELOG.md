@@ -4,11 +4,16 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 
 ## [0.8.4]
 
+### Added
+- **Tools menu, explicit bounds** — Remove Explicit Bounds on Save leaves the explicit position and size lines out of every saved form file, such as `ExplicitHeight = 212`, and the choice is kept for the next start.
+
 ### Changed
 - **Event handlers, new handler** - a new event handler is declared in the form's unit next to the other handlers of its component, such as `MyGridSetValue` below `MyGridGetValue`.
 
 ### Fixed
 - **Object inspector, mouse wheel** - the mouse wheel scrolls the rows of the object inspector and leaves the selection unchanged.
+- **Text fields, editing keys** — the clipboard and undo keys in a text field act on the field's text, such as Ctrl+V in the Name field of the object inspector.
+- **Save, explicit bounds** — a form file keeps its explicit position and size lines when it is saved, such as `ExplicitWidth = 480` on a panel aligned to the top.
 
 
 ## [0.8.3] - 2026-10-17

@@ -39,6 +39,7 @@ uses
   Vallenta.FormEditor.Surface.IconCanvas,
   Vallenta.FormEditor.Surface.Tiles,
   Vallenta.FormEditor.Streaming.RootClassifier,
+  Vallenta.FormEditor.Streaming.Saver,
   Vallenta.FormEditor.Palette.Frame,
   Vallenta.FormEditor.Inspector.Frame,
   Vallenta.FormEditor.Shell.MessagesFrame,
@@ -101,6 +102,8 @@ type
     ViewInspectorLeftItem: TMenuItem;
     ToolsMenu: TMenuItem;
     ToolsPackagesItem: TMenuItem;
+    ToolsSaveSeparator: TMenuItem;
+    ToolsOmitExplicitBoundsItem: TMenuItem;
     ActionList: TActionList;
     SaveAction: TAction;
     UndoAction: TAction;
@@ -122,6 +125,7 @@ type
     ToggleAlignPaletteAction: TAction;
     InspectorLeftAction: TAction;
     PackagesAction: TAction;
+    OmitExplicitBoundsAction: TAction;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -147,6 +151,7 @@ type
     procedure ToggleAlignPaletteActionExecute(Sender: TObject);
     procedure InspectorLeftActionExecute(Sender: TObject);
     procedure PackagesActionExecute(Sender: TObject);
+    procedure OmitExplicitBoundsActionExecute(Sender: TObject);
     procedure ActionListUpdate(Action: TBasicAction; var Handled: Boolean);
   private
     FLog: TDesignLog;
@@ -158,6 +163,8 @@ type
     FOnDocumentDirtyChanged: TNotifyEvent;
     FOnSidesChosen: TNotifyEvent;
     FSides: TPaneSides;
+    FOnSaveOptionsChosen: TNotifyEvent;
+    FSaveOptions: TSaveOptions;
     // Dirty state last reported through OnDocumentDirtyChanged. UpdateCaption
     // runs on every caption rebuild, the event only on a change.
     FReportedDirty: Boolean;
@@ -228,8 +235,10 @@ type
     function CurrentLayout: TDesignerLayout;
     function OwnsItsSize: Boolean;
     procedure RestoreLayout;
+    procedure RestoreSaveOptions;
     procedure KeepLayout;
     procedure SetSides(AValue: TPaneSides);
+    procedure SetSaveOptions(AValue: TSaveOptions);
     procedure AlignPaletteAction(Sender: TObject;
       AHorizontal: TAlignHorizontal; AVertical: TAlignVertical);
     procedure AlignPaletteQuery(Sender: TObject;
@@ -297,7 +306,8 @@ type
     // False for the Delete command's Del, which the menus show without
     // matching: a form shortcut is matched before the focused control receives
     // its key, and the design surface, the icon surface and every text box
-    // process Del themselves.
+    // process Del themselves. False for the Cut, Copy, Paste, Undo and Redo
+    // keys while an edit control holds the focus; the control receives them.
     function IsShortCut(var Message: TWMKey): Boolean; override;
     // Scrolls the surface box with the wheel over it, sideways with Shift
     // held; the wheel elsewhere goes to the focused control. The box does not
@@ -388,6 +398,13 @@ type
     // is stored.
     property OnSidesChosen: TNotifyEvent read FOnSidesChosen
       write FOnSidesChosen;
+    // What a save of this window's document leaves out of the file. Setting it
+    // reaches the current designer and every later one, and stores nothing.
+    property SaveOptions: TSaveOptions read FSaveOptions write SetSaveOptions;
+    // Fired after the user chose other save options in this window, once the
+    // choice is stored.
+    property OnSaveOptionsChosen: TNotifyEvent read FOnSaveOptionsChosen
+      write FOnSaveOptionsChosen;
   end;
 
 implementation
@@ -403,6 +420,7 @@ uses
   Vallenta.FormEditor.Core.RaisedDialogs,
   Vallenta.FormEditor.Core.Settings,
   Vallenta.FormEditor.Packages.ManagerDialog,
+  Vallenta.FormEditor.Shell.SaveSettings,
   Vallenta.FormEditor.Shell.Zones;
 
 const
@@ -607,6 +625,7 @@ begin
   FSurfaceMenu := TPopupMenu.Create(Self);
   BuildPanes;
   RestoreLayout;
+  RestoreSaveOptions;
   UpdateCaption;
 end;
 
@@ -747,6 +766,21 @@ begin
   ShowZone(InspectorZone, InspectorSplitter, Layout.InspectorVisible);
   ShowZone(MessagesZone, MessagesSplitter, Layout.MessagesVisible);
   FAlignPalette.Visible := Layout.AlignmentBarVisible;
+end;
+
+procedure TMainDesignerForm.RestoreSaveOptions;
+var
+  Store: TSaveOptionsStore;
+begin
+  Store := TSaveOptionsStore.Create(SettingsKey(SaveSettingsKey));
+  try
+    SaveOptions := Store.Load;
+    if Store.LastError <> '' then
+      FLog.AddFmt(lsWarn, 'the kept save options could not be read (%s) - ' +
+        'the document is saved in full', [Store.LastError]);
+  finally
+    Store.Free;
+  end;
 end;
 
 procedure TMainDesignerForm.KeepLayout;
@@ -1005,6 +1039,7 @@ begin
   // The designer must exist before streaming: design-time scaling reads the
   // design PPI from it while the root's properties are streamed.
   FDesigner := TFormDesigner.Create(FDocument.HostForm, FDocument.Root, FLog);
+  FDesigner.SaveOptions := FSaveOptions;
   FDesigner.UndoStack := FUndoStack;
   FDesigner.OnDirtyChanged := DesignerDirtyChanged;
   FDesigner.OnSaved := DesignerSaved;
@@ -1423,9 +1458,27 @@ begin
     FDesigner.DeleteSelection;
 end;
 
-function TMainDesignerForm.IsShortCut(var Message: TWMKey): Boolean;
+// True when the window holding the keyboard focus is an edit control, the edit
+// part of a combo box included.
+function FocusIsEditControl: Boolean;
+var
+  Focus: HWND;
 begin
-  if ShortCutFromMessage(Message) = DeleteAction.ShortCut then
+  Focus := GetFocus;
+  Result := (Focus <> 0) and
+    ((SendMessage(Focus, WM_GETDLGCODE, 0, 0) and DLGC_HASSETSEL) <> 0);
+end;
+
+function TMainDesignerForm.IsShortCut(var Message: TWMKey): Boolean;
+var
+  Key: TShortCut;
+begin
+  Key := ShortCutFromMessage(Message);
+  if Key = DeleteAction.ShortCut then
+    Exit(False);
+  if ((Key = CutAction.ShortCut) or (Key = CopyAction.ShortCut) or
+    (Key = PasteAction.ShortCut) or (Key = UndoAction.ShortCut) or
+    (Key = RedoAction.ShortCut)) and FocusIsEditControl then
     Exit(False);
   Result := inherited IsShortCut(Message);
 end;
@@ -1820,6 +1873,36 @@ begin
   SetWindowPlacement(Handle, Placement);
 end;
 
+procedure TMainDesignerForm.SetSaveOptions(AValue: TSaveOptions);
+begin
+  FSaveOptions := AValue;
+  if FDesigner <> nil then
+    FDesigner.SaveOptions := FSaveOptions;
+end;
+
+// Stored at once rather than on close: a window opened while this one is still
+// open reads the options from the store.
+procedure TMainDesignerForm.OmitExplicitBoundsActionExecute(Sender: TObject);
+var
+  Store: TSaveOptionsStore;
+begin
+  if soOmitExplicitBounds in FSaveOptions then
+    SaveOptions := FSaveOptions - [soOmitExplicitBounds]
+  else
+    SaveOptions := FSaveOptions + [soOmitExplicitBounds];
+  Store := TSaveOptionsStore.Create(SettingsKey(SaveSettingsKey));
+  try
+    Store.Save(FSaveOptions);
+    if Store.LastError <> '' then
+      FLog.AddFmt(lsWarn, 'the save options could not be kept: %s',
+        [Store.LastError]);
+  finally
+    Store.Free;
+  end;
+  if Assigned(FOnSaveOptionsChosen) then
+    FOnSaveOptionsChosen(Self);
+end;
+
 procedure TMainDesignerForm.PackagesActionExecute(Sender: TObject);
 begin
   if ExecutePackageManager then
@@ -1855,6 +1938,7 @@ begin
   ToggleMessagesAction.Checked := MessagesZone.Visible;
   ToggleAlignPaletteAction.Checked := FAlignPalette.Visible;
   InspectorLeftAction.Checked := FSides = psInspectorLeft;
+  OmitExplicitBoundsAction.Checked := soOmitExplicitBounds in FSaveOptions;
   FAlignPalette.RefreshCommands;
 end;
 

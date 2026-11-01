@@ -196,13 +196,14 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | Unit | Contents |
 |---|---|
 | `Streaming.TextSpans` | The span scanner over the text form: blocks, property lines, and the splice that puts pieces back. `TDfmFragment` reads the other shape the same scanner sees, a list of top-level blocks with no root above them |
+| `Streaming.ExplicitBounds` | `KeepExplicitBounds`, the window procedure that keeps a windowed control's explicit bounds through the size and move messages its window sends when it is created or recreated, and `OmitExplicitBounds`, which removes the explicit bounds lines from a form text (see Explicit Bounds) |
 | `Streaming.RootClassifier` | The root block declaration of a form file — keyword, class and object name — and the three-stage decision of its root kind; the ancestor and the units in scope read from a class declaration in a unit; and `TDfmClassIndex`, which finds form files by root class, keeping every file declaring one, and by object name, reading the files named after a unit in scope first and caching every header read for the lifetime of the process |
 | `Streaming.EventNames` | Event-name preservation: `TEventNameMap`, `TEventAnchor`, `TDesignReader`, the interning of a handler wired in the inspector, and the rename that moves an interned name |
 | `Streaming.Preserved` | Text a load could not turn into components, the placeholder controls that display it, and the names it reserves |
 | `Streaming.Frames` | Which classes are frames, the file each is declared in, the live instances, and the untouched instance each class is measured against |
 | `Streaming.Ancestors` | Which form files a document is built on, and the order they have to be read in |
 | `Streaming.Loader` | File to stub root: format detection, root-kind check and classification, class registry, load policy, stub factory, load-state capture, embedding. Also which other form files a load read and why (`TSourceKind`), and `PrepareRecovered`, which reads a form file out of the recovery folder while it continues to belong to the path it came from |
-| `Streaming.Saver` | The save pipeline and `RoundTripDfm`. `WriteTextAtomically` is exported because the journal replaces its notes the way a form file is replaced |
+| `Streaming.Saver` | The save pipeline, its `TSaveOptions`, and `RoundTripDfm`. `WriteTextAtomically` is exported because the journal replaces its notes the way a form file is replaced |
 | `Streaming.Clipboard` | Component fragments: `WriteComponentFragment` writes a selection as consecutive blocks, `TFragmentReader` streams one back into a live document and carries the rename through the reader's name and reference callbacks. No clipboard access and no surface, so the suite drives it directly |
 
 ### `Packages` — loading component packages and what they register
@@ -264,6 +265,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Shell.AlignPalette` | `TAlignPalette`, the alignment bar above the design surface: one drawn button opening a menu of the ten align actions, each entry carrying a glyph and a caption, and at its right end a combo box of the installed VCL styles. The glyphs are drawn from geometry into an image list rather than loaded from bitmaps, so they stay sharp at any DPI and the program ships no artwork for them. The button is drawn rather than being a `TButton`, which would take the keyboard focus off the design surface; the combo box changes the style only through its open list and hands the focus back when the list closes. The strip holds no designer reference; a chosen entry raises `OnAlign`, a chosen style `OnStyleChosen`, and the window carries out both |
 | `Shell.Styles` | The VCL style of the designer's own windows: the styles the release installs, the choice kept for the release, the switch between them, the style applied at startup, whose warnings reach the session log once the core exists, and `KeepEraseOffScreen`, which keeps a pane control's background erase in its paint buffer |
 | `Shell.Layout` | `TLayoutStore` and `TDialogLayoutStore`: pane sizes, the sides of the palette and the inspector, which panes are shown, window size and resizable dialog geometry, as registry values under one key of this release. Sizes record the DPI they were measured at and are rescaled to the DPI they are read for |
+| `Shell.SaveSettings` | `TSaveOptionsStore`: the save options chosen in the Tools menu, one registry value per option under one key of this release |
 | `Shell.Zones` | `ShowZone` and `PlaceSideZones`: a pane zone shown, hidden or moved to the other side together with the splitter resizing it, in one realignment of the window (see Constraints and Pitfalls) |
 | `Shell.SplashWindow` + `.dfm` | `TSplashForm`, the start-up window: backdrop and mark as pictures the form resource carries, status line and progress bar as controls over them. Shown only by a start that becomes the core, driven from the `.dpr` and from the package load's progress, and closed before the message loop. The form scales with its monitor like the program's other windows, and the 800 x 470 backdrop is stretched with it |
 
@@ -273,6 +275,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 |---|---|
 | `Tests.Environment` | The fixture directory, the single package situation a run gets (`BeginDesignerSession` / `EndDesignerSession`), the package report, and the byte comparison every case measures with |
 | `Tests.RoundTrip` | The fixture matrix, case for case |
+| `Tests.ExplicitBounds` | The explicit bounds of a loaded control through a window recreated after the load, and of a pasted control, a control placed from the palette and a control a package creates through a recreated window; a window resized from outside taking its new size as explicit; Remove Explicit Bounds on Save over a form, a frame instance and an inherited form, leaving out every explicit bounds line and nothing else; an `inherited` block it empties left out whole; a save writing them without it and the recovery copy writing them under it; and the store the choice is kept in, under a `Tests` subkey |
 | `Tests.SingleInstance` | The claim taken and released, a route that finds nothing, a file routed in, a file already open answered as focused, a refusal in the core's own wording, a non-ASCII path, and seven malformed requests each asserting its own reason |
 | `Tests.Protocol` | The session protocol over a real pipe: envelope, sessions beside the handover, event routing by opener and workspace, the coupling's settle and resume emission, the created-handler marks through undo and redo, the other handlers of its component named in a handler request over a loaded form, and the rename requests with their answers |
 | `Tests.Coupling` | The rename rules against a real document with a stub editor at the far end: refusals before sending, the register, the answers and their application |
@@ -415,6 +418,7 @@ Nothing here writes the IDE's own keys.
 | `Palette` | `FavouriteGroups` and `FavouriteItems` subkeys, one value name per favourite page or class |
 | `Layout` | Pane widths and heights, window size and maximized state, and the `PPI` they were measured at; `PaneSides`, 0 for the palette on the left and 1 for the object inspector on the left; and `PaletteVisible`, `InspectorVisible`, `MessagesVisible` and `AlignmentBarVisible` |
 | `Appearance` | `Style` — the file name of the chosen style, without a directory, or an empty string for the system style. Absent until a style is chosen |
+| `Save` | `OmitExplicitBounds` — 1 while Remove Explicit Bounds on Save is checked, 0 otherwise. Absent until the entry is first chosen, which reads as 0 |
 | `PackagesDialog` | Size and column widths of the package manager dialog |
 | `OrderDialog` | Size of the tab order and creation order dialog |
 | `Recovery` | `IntervalSeconds` — seconds between recovery copies. 30 when unset, 0 disables the journal, any other value is raised to at least 5 |
@@ -1254,7 +1258,8 @@ Preservation therefore needs a non-nil marker.
 ## Save Pipeline (`Streaming.Saver`)
 
 ```
-SaveDesignedForm(Root, EventMap, State, Frames, Preserved, Ancestor, FileName)
+SaveDesignedForm(Root, EventMap, State, Frames, Preserved, Ancestor, FileName,
+  Options)
   1. Focus check        the control focused at load must still be focused
   2. Stream             TWriter over a memory stream, method-name callback wired to
                         the map, ancestor callback wired to the frames, and the
@@ -1265,12 +1270,14 @@ SaveDesignedForm(Root, EventMap, State, Frames, Preserved, Ancestor, FileName)
   4. Text               convert the binary buffer to text
   5. Frame identity     write each frame's declared class over the stub's name
   6. Splice             put back what the load kept verbatim
-  7. Atomic replace     write '<name>.dfm.tmp', then move it over the original
+  7. Explicit bounds    remove every explicit bounds line, when Options holds
+                        soOmitExplicitBounds
+  8. Atomic replace     write '<name>.dfm.tmp', then move it over the original
 ```
 
-Steps 5 and 6 are skipped entirely when there is nothing to put back; the filer's
-own bytes are then written as they stand. Any root kind streams through the same
-path — `Root` is a `TComponent`.
+Steps 5 to 7 are skipped entirely when there is nothing to put back and
+`Options` is empty; the filer's own bytes are then written as they stand. Any
+root kind streams through the same path — `Root` is a `TComponent`.
 
 **Root identity.** The stub streams back under its own class name, so the header
 is rewritten: signature, an optional flags byte, a length-prefixed class name,
@@ -1286,12 +1293,57 @@ live form rather than by dereferencing the deleted control. A genuine failure
 raises rather than repairing: if focus really moved, input reached the form and
 that is a defect to fix at its source.
 
-**Putting content back is steps 5 and 6.** A document with nothing preserved and
-no frames is written exactly as the filer produced it. Only a document with
-something to put back is taken apart, rewritten as text and written out again. A
-preserved piece whose block is missing from the output raises rather than being
-dropped silently, and so does a live frame instance the written form does not
-hold.
+**Putting content back is steps 5 and 6.** A document with nothing preserved,
+no frames and no save option is written exactly as the filer produced it. Only a
+document with something to put back is taken apart, rewritten as text and
+written out again. A preserved piece whose block is missing from the output
+raises rather than being dropped silently, and so does a live frame instance the
+written form does not hold.
+
+## Explicit Bounds (`Streaming.ExplicitBounds`)
+
+A control aligned to an edge of its parent, or anchored to two opposite edges,
+stores beside its bounds the bounds it was given explicitly: `ExplicitLeft`,
+`ExplicitTop`, `ExplicitWidth` and `ExplicitHeight`. The VCL restores them when
+the alignment or the anchoring is removed, and writes them whenever they differ
+from the current bounds or, for an inherited component, from the ancestor's.
+
+**The VCL replaces them whenever a window is created.** It reads every
+`WM_SIZE` and `WM_MOVE` received outside an alignment as an explicit change, and
+a window sends both as it is created. A control read from a file receives its
+window after its own read has ended — a nested control when its parent's read
+ends, the controls of a form when the form's read ends — so every windowed
+control would take its current bounds as explicit at the load, and again each
+time its window is recreated: by embedding, by a style switch, by a property
+edit that recreates a window.
+
+**`KeepExplicitBounds` puts a window procedure in front of the control** before
+the control has a window. A size or move message that leaves the control at the
+bounds it held runs inside `csAligning`, which the VCL reads as no explicit
+change; one that moved or sized the window runs unchanged. The VCL copies a new
+window rectangle into the bounds while it processes `WM_WINDOWPOSCHANGED`,
+before that message sends `WM_SIZE` and `WM_MOVE`, so those two are measured
+against the bounds held when it arrived. A real change, such as a drag or a
+resize from outside, sets the explicit bounds as the VCL would.
+
+The procedure is installed for every component the loader's reader names, in
+every pass: the document, the forms it is built on, the ancestor and frame
+stubs a save measures against, and an undo restore. It is also installed for
+every component a paste reads, the palette places, or a package creates through
+the designer. The designed root is not among them: the reader names it from the
+file header. The object installing it is owned by nobody, because a frame
+instance writes the components it owns into the form file; it frees itself
+when the control is freed, and puts the default window procedure back first.
+
+**Remove Explicit Bounds on Save**, in the Tools menu, sets
+`soOmitExplicitBounds` for every open window and is stored at once under the
+`Save` key. `TFormDesigner.Save` passes it to the pipeline, which removes every
+explicit bounds line from the finished text with the span scanner, preserved
+blocks included. An `inherited` block left with neither a property nor a nested
+block goes as a whole, as the filer writes none; one carrying a `[index]`
+position stays. `WriteTo`, which the recovery journal writes through, writes
+the document in full, so a recovered document holds the explicit bounds the
+ended session held and its own save decides what is written.
 
 ## Preserving What Cannot Be Loaded (`Streaming.TextSpans`, `Streaming.Preserved`)
 
@@ -2472,6 +2524,7 @@ ordering.
 | `inherited_form.dfm` | A form built on another with nothing to identify which; refused, naming what is missing |
 | `pica_components.dfm` | Two classes out of a runtime package beside a built-in button, with an event assignment and properties the package declares. Run both ways: with the package it streams and round-trips, without it the two blocks are unknown classes kept verbatim, and the button keeps the tab slot the stand-ins hold for it |
 | `teechart_form.dfm` | A class out of a *design* package — one that arrives with a dependency chain, registers editors it cannot install here, and ships real icons — beside a built-in button. Run both ways in the same manner |
+| `explicit_bounds.dfm` | Explicit bounds on a panel aligned to the top, on a client-aligned panel, on a memo anchored to the bottom of that panel, and on a block of an unknown class beside the memo, kept verbatim |
 
 Two files sit in the same directory with no expectation, because the matrix knows
 only the fixtures listed above. `blank_form.dfm` is the empty canvas the manual
@@ -2778,6 +2831,25 @@ stage is exercised deliberately.
   edit box in the window. The main window's `IsShortCut` answers False for it;
   the design surface, the icon surface and the text boxes process `Del`
   themselves, and the Edit menu and the surface menu only display it.
+- **Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y are not matched while an edit
+  control holds the focus.** The edit control receives them: it cuts, copies
+  and pastes its own text and undoes its own typing, as in the object
+  inspector's value editor and the palette's search box. The edit controls of
+  the window have no redo, so Ctrl+Y changes nothing there. With the focus
+  elsewhere in the window, the icon surface of a data module included, the keys
+  run the Cut, Copy, Paste, Undo and Redo commands; the design surface of a
+  form or frame processes them itself. An edit control is recognised by
+  `DLGC_HASSETSEL` in its answer to `WM_GETDLGCODE`, which the edit part of a
+  combo box gives as well.
+- **A window created after its control was read replaces the control's explicit
+  bounds.** The VCL takes the size and move messages of a new window as an
+  explicit change, so a windowed control created without `KeepExplicitBounds`
+  loses the explicit bounds of its file at the load and at every recreation of
+  its window, and the next save drops or rewrites its explicit bounds lines.
+  Every place that creates a designed control below the root installs the
+  window procedure before the control has a window (see Explicit Bounds).
+  Putting the values back once after the load is not enough: the next recreated
+  window replaces them again.
 - **Debug tracing is temporary.** Trace calls added while diagnosing are removed
   before the change is finished. Two constraints apply while they exist: a
   `Format` argument is evaluated before the callee's `if FLog <> nil` guard can

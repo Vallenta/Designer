@@ -103,6 +103,7 @@ type
     procedure DocumentSaved(Sender: TObject);
     procedure DocumentClosing(Sender: TObject);
     procedure SidesChosen(Sender: TObject);
+    procedure SaveOptionsChosen(Sender: TObject);
     function StatusLine: string;
     function DialogIsOpen: Boolean;
     function WindowHolding(const AFileName: string): TMainDesignerForm;
@@ -426,6 +427,7 @@ begin
   Result.OnDocumentDirtyChanged := DocumentDirtyChanged;
   Result.OnDocumentSaved := DocumentSaved;
   Result.OnSidesChosen := SidesChosen;
+  Result.OnSaveOptionsChosen := SaveOptionsChosen;
   FWindows.Add(Result);
 end;
 
@@ -558,6 +560,17 @@ begin
   for I := 0 to FWindows.Count - 1 do
     if FWindows[I] <> Chosen then
       FWindows[I].Sides := Chosen.Sides;
+end;
+
+procedure TDesignerCore.SaveOptionsChosen(Sender: TObject);
+var
+  Chosen: TMainDesignerForm;
+  I: Integer;
+begin
+  Chosen := Sender as TMainDesignerForm;
+  for I := 0 to FWindows.Count - 1 do
+    if FWindows[I] <> Chosen then
+      FWindows[I].SaveOptions := Chosen.SaveOptions;
 end;
 
 procedure TDesignerCore.DocumentChanged(Sender: TObject);

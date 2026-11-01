@@ -184,6 +184,13 @@ object MainDesignerForm: TMainDesignerForm
       object ToolsPackagesItem: TMenuItem
         Action = PackagesAction
       end
+      object ToolsSaveSeparator: TMenuItem
+        Caption = '-'
+      end
+      object ToolsOmitExplicitBoundsItem: TMenuItem
+        Action = OmitExplicitBoundsAction
+        AutoCheck = True
+      end
     end
   end
   object ActionList: TActionList
@@ -297,6 +304,11 @@ object MainDesignerForm: TMainDesignerForm
       Category = 'Tools'
       Caption = '&Packages...'
       OnExecute = PackagesActionExecute
+    end
+    object OmitExplicitBoundsAction: TAction
+      Category = 'Tools'
+      Caption = 'Remove &Explicit Bounds on Save'
+      OnExecute = OmitExplicitBoundsActionExecute
     end
   end
 end
