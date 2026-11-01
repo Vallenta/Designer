@@ -2,6 +2,15 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
+## [0.8.4]
+
+### Changed
+- **Event handlers, new handler** - a new event handler is declared in the form's unit next to the other handlers of its component, such as `MyGridSetValue` below `MyGridGetValue`.
+
+### Fixed
+- **Object inspector, mouse wheel** - the mouse wheel scrolls the rows of the object inspector and leaves the selection unchanged.
+
+
 ## [0.8.3] - 2026-10-17
 
 ### Added

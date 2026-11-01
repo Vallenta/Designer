@@ -102,6 +102,7 @@
         <DCCReference Include="Vallenta.FormEditor.Tests.Hover.pas"/>
         <DCCReference Include="Vallenta.FormEditor.Tests.DragOutlines.pas"/>
         <DCCReference Include="Vallenta.FormEditor.Tests.Marquee.pas"/>
+        <DCCReference Include="Vallenta.FormEditor.Tests.InspectorGrid.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

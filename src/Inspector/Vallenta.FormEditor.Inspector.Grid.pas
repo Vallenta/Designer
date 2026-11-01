@@ -78,6 +78,23 @@ type
     procedure ComboSelected(Sender: TObject);
     function RowAt(Index: Integer): TPropertyRow;
     function ExpanderRect(const CellRect: TRect; Row: TPropertyRow): TRect;
+    // Value cell of the selected row while that row is fully in view;
+    // otherwise a rectangle of that size placed a row height beyond the edge
+    // of the client area the row lies past.
+    function ValueCellRect: TRect;
+    // Puts the visible overlay controls over ValueCellRect. For a row out of
+    // view they lie outside the client area, clipped by the grid, and keep
+    // their text and the focus.
+    procedure PlaceEditors;
+    // Scrolls the selected row fully into view; a key or a drop-down in an
+    // overlay editor runs it first.
+    procedure ShowSelectedRow;
+    procedure ComboDropDown(Sender: TObject);
+    // Rows scrolled by one wheel notch: the system's wheel lines, at most a
+    // page.
+    function WheelRows: Integer;
+    // Moves TopRow by ADelta rows, clamped to the scroll range.
+    procedure ScrollRows(ADelta: Integer);
   protected
     // Reflects an overlay control's notification back to it as a CN_ message.
     // TCustomGrid.WMCommand acts only on its own inplace editor, so without
@@ -103,6 +120,15 @@ type
     procedure Resize; override;
     procedure ColWidthsChanged; override;
     function SelectCell(ACol, ARow: Integer): Boolean; override;
+    // The wheel scrolls the rows and leaves the selected row as it is. The
+    // inherited handlers move the selection by one row instead, and the
+    // OnMouseWheelDown and OnMouseWheelUp events are not raised.
+    function DoMouseWheelDown(Shift: TShiftState;
+      MousePos: TPoint): Boolean; override;
+    function DoMouseWheelUp(Shift: TShiftState;
+      MousePos: TPoint): Boolean; override;
+    // Moves the open overlay editor along with its row.
+    procedure TopLeftChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     // Shows AModel and sets the row count from it; nil or a model without
@@ -222,6 +248,7 @@ begin
   FCombo.OnExit := EditorExit;
   FCombo.OnSelect := ComboSelected;
   FCombo.OnDblClick := ComboDoubleClicked;
+  FCombo.OnDropDown := ComboDropDown;
 
   FEllipsis := TButton.Create(Self);
   FEllipsis.Parent := Self;
@@ -463,9 +490,93 @@ begin
   FEllipsis.Visible := False;
 end;
 
-procedure TPropertyGrid.ShowEditorFor(Row: TPropertyRow);
+function TPropertyGrid.ValueCellRect: TRect;
+begin
+  if (Row >= TopRow) and (Row < TopRow + VisibleRowCount) then
+    Exit(CellRect(1, Row));
+  // A drop-down is taller than a row, so one row height of margin keeps it
+  // outside the client area as well.
+  Result := CellRect(1, TopRow);
+  if Row < TopRow then
+    Result.Offset(0, -Result.Top - 2 * Result.Height)
+  else
+    Result.Offset(0, ClientHeight + Result.Height - Result.Top);
+end;
+
+procedure TPropertyGrid.ShowSelectedRow;
+begin
+  if Row < TopRow then
+    TopRow := Row
+  else if Row >= TopRow + VisibleRowCount then
+    TopRow := Max(FixedRows, Row - VisibleRowCount + 1);
+end;
+
+procedure TPropertyGrid.ComboDropDown(Sender: TObject);
+begin
+  ShowSelectedRow;
+end;
+
+procedure TPropertyGrid.PlaceEditors;
 var
   Cell: TRect;
+begin
+  if FEditingRow = nil then
+    Exit;
+  Cell := ValueCellRect;
+  if FEllipsis.Visible then
+  begin
+    FEllipsis.SetBounds(Cell.Right - Cell.Height, Cell.Top + 1,
+      Cell.Height - 2, Cell.Height - 2);
+    Cell.Right := Cell.Right - Cell.Height;
+  end;
+  if FCombo.Visible then
+  begin
+    // Assigning a combo's Height sizes the dropped-down list, so only position
+    // and width are set here.
+    FCombo.Left := Cell.Left;
+    FCombo.Top := Cell.Top + (Cell.Height - FCombo.Height) div 2;
+    FCombo.Width := Cell.Width;
+  end;
+  if FEdit.Visible then
+    FEdit.SetBounds(Cell.Left + 2, Cell.Top + 2, Cell.Width - 4, Cell.Height - 3);
+end;
+
+function TPropertyGrid.WheelRows: Integer;
+begin
+  Result := Mouse.WheelScrollLines;
+  // WHEEL_PAGESCROLL reads as -1.
+  if (Result < 0) or (Result > VisibleRowCount) then
+    Result := Max(1, VisibleRowCount);
+end;
+
+procedure TPropertyGrid.ScrollRows(ADelta: Integer);
+begin
+  TopRow := EnsureRange(TopRow + ADelta, FixedRows,
+    Max(FixedRows, RowCount - VisibleRowCount));
+end;
+
+function TPropertyGrid.DoMouseWheelDown(Shift: TShiftState;
+  MousePos: TPoint): Boolean;
+begin
+  ScrollRows(WheelRows);
+  Result := True;
+end;
+
+function TPropertyGrid.DoMouseWheelUp(Shift: TShiftState;
+  MousePos: TPoint): Boolean;
+begin
+  ScrollRows(-WheelRows);
+  Result := True;
+end;
+
+procedure TPropertyGrid.TopLeftChanged;
+begin
+  inherited TopLeftChanged;
+  PlaceEditors;
+end;
+
+procedure TPropertyGrid.ShowEditorFor(Row: TPropertyRow);
+var
   Choices: TArray<string>;
   Choice: string;
 begin
@@ -475,21 +586,17 @@ begin
   if Row.HasDialog then
   begin
     FEditingRow := Row;
-    Cell := CellRect(1, Self.Row);
-    FEllipsis.SetBounds(Cell.Right - Cell.Height, Cell.Top + 1,
-      Cell.Height - 2, Cell.Height - 2);
     FEllipsis.Visible := True;
   end;
   if not Row.CanEdit then
   begin
-    if not FEllipsis.Visible then
+    if FEllipsis.Visible then
+      PlaceEditors
+    else
       FEditingRow := nil;
     Exit;
   end;
   FEditingRow := Row;
-  Cell := CellRect(1, Self.Row);
-  if FEllipsis.Visible then
-    Cell.Right := Cell.Right - Cell.Height;
   Choices := Row.PickList;
   if Length(Choices) > 0 then
   begin
@@ -511,12 +618,8 @@ begin
     FCombo.ItemIndex := FCombo.Items.IndexOf(Row.ValueText);
     if Row.AllowsFreeText then
       FCombo.Text := Row.ValueText;
-    // Assigning a combo's Height sizes the dropped-down list, so only position
-    // and width are set here.
-    FCombo.Left := Cell.Left;
-    FCombo.Top := Cell.Top + (Cell.Height - FCombo.Height) div 2;
-    FCombo.Width := Cell.Width;
     FCombo.Visible := True;
+    PlaceEditors;
     // Arms the press that is opening this editor, and only it: the press after
     // it is the second half of a double-click on the value cell.
     if Row.Kind = prkEvent then
@@ -527,8 +630,8 @@ begin
   else
   begin
     FEdit.Text := Row.ValueText;
-    FEdit.SetBounds(Cell.Left + 2, Cell.Top + 2, Cell.Width - 4, Cell.Height - 3);
     FEdit.Visible := True;
+    PlaceEditors;
     FEdit.SetFocus;
     FEdit.SelectAll;
   end;
@@ -784,6 +887,7 @@ procedure TPropertyGrid.EditKeyDown(Sender: TObject; var Key: Word;
 var
   Typed: Boolean;
 begin
+  ShowSelectedRow;
   case Key of
     VK_RETURN:
       begin

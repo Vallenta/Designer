@@ -229,6 +229,10 @@ type
     [Test]
     procedure AStepThatMadeTwoHandlersTakesBothBackOut;
     [Test]
+    procedure AHandlerRequestNamesTheOtherHandlersOfItsComponent;
+    [Test]
+    procedure AHandlerRequestForAComponentWiredToNothingElseNamesNone;
+    [Test]
     procedure ARenameGoesOutWithTheHandlersRidingWithIt;
     [Test]
     procedure ARootRenameSaysSoOnTheWire;
@@ -276,7 +280,10 @@ implementation
 uses
   Winapi.Windows,
   System.JSON,
-  System.SyncObjs;
+  System.SyncObjs,
+  Vallenta.FormEditor.Streaming.Loader,
+  Vallenta.FormEditor.Surface.FormDesigner,
+  Vallenta.FormEditor.Tests.Environment;
 
 const
   // Waits in milliseconds, matching the timeouts of
@@ -294,6 +301,44 @@ const
 
   WorkA = 'C:\WorkA';
   WorkB = 'C:\WorkB';
+  // The root is wired to FormClose and FormCreate, EventButton to
+  // EventButtonClick alone.
+  WiredFixture = 'event_handlers.dfm';
+
+type
+  // WiredFixture loaded into a designer, for a coupling to read which
+  // handlers a component is wired to.
+  TWiredDocument = record
+    Document: TDesignDocument;
+    Designer: TFormDesigner;
+    procedure Load(ALog: TDesignLog);
+    procedure Release;
+  end;
+
+procedure TWiredDocument.Load(ALog: TDesignLog);
+var
+  Loader: TFormLoader;
+begin
+  BeginDesignerSession;
+  Loader := TFormLoader.Create(ALog);
+  try
+    Loader.Prepare(FixtureFile(WiredFixture));
+    Document := CreateDesignDocument(Loader.RootKind);
+    Designer := TFormDesigner.Create(Document.HostForm, Document.Root, ALog);
+    Loader.StreamInto(Document.Root);
+    Designer.AttachLoaded(FixtureFile(WiredFixture), Loader.ExtractEventMap,
+      Loader.ExtractPreserved, Loader.ExtractFrames, Loader.ExtractAncestor,
+      Loader.LoadedState);
+  finally
+    Loader.Free;
+  end;
+end;
+
+procedure TWiredDocument.Release;
+begin
+  FreeAndNil(Designer);
+  FreeDesignDocument(Document);
+end;
 
 { TSessionClient }
 
@@ -2348,6 +2393,85 @@ begin
       Root.Free;
     end;
   end;
+end;
+
+// A new handler of the root goes out with the root's two wired handlers, so
+// the editor can declare it beside them.
+procedure TProtocolTests.AHandlerRequestNamesTheOtherHandlersOfItsComponent;
+begin
+  Listening(
+    procedure
+    var
+      Client: TSessionClient;
+      Coupling: TDocumentCoupling;
+      Held: ICodeCoupling;
+      Wired: TWiredDocument;
+      Sent: TWireMessage;
+      Names: TArray<string>;
+    begin
+      Wired.Load(FLog);
+      try
+        Client := Attached([WorkA]);
+        Coupling := CouplingFor('C:\WorkA\Unit1.dfm', Held);
+        Coupling.OnComponentHandlers := Wired.Designer.ComponentHandlers;
+        Coupling.EnsureHandler(Wired.Designer.Root.Name, 'OnShow', 'FormShow',
+          SignatureOf(TypeInfo(TNotifyEvent)));
+        Sent := AwaitRequest(Client, EnsureHandlerCommand);
+        try
+          Assert.IsNotNull(Sent, 'the handler was never requested');
+          Names := Sent.ListOf(ComponentHandlersField);
+          TArray.Sort<string>(Names);
+          Assert.AreEqual('FormClose,FormCreate', string.Join(',', Names),
+            'the request does not name the handlers the root is wired to');
+          Client.Send(Format('{"v":1,"id":%d,"ok":true,"created":false}',
+            [Sent.Id]));
+        finally
+          Sent.Free;
+        end;
+      finally
+        Wired.Release;
+      end;
+    end);
+end;
+
+// The requested method is left out of the list, and a list left empty is not
+// sent at all.
+procedure TProtocolTests.AHandlerRequestForAComponentWiredToNothingElseNamesNone;
+begin
+  Listening(
+    procedure
+    var
+      Client: TSessionClient;
+      Coupling: TDocumentCoupling;
+      Held: ICodeCoupling;
+      Wired: TWiredDocument;
+      Sent: TWireMessage;
+    begin
+      Wired.Load(FLog);
+      try
+        Assert.AreEqual('EventButtonClick',
+          string.Join(',', Wired.Designer.ComponentHandlers('EventButton')),
+          'the premise: EventButton is wired to EventButtonClick alone');
+        Client := Attached([WorkA]);
+        Coupling := CouplingFor('C:\WorkA\Unit1.dfm', Held);
+        Coupling.OnComponentHandlers := Wired.Designer.ComponentHandlers;
+        Coupling.EnsureHandler('EventButton', 'OnClick', 'EventButtonClick',
+          SignatureOf(TypeInfo(TNotifyEvent)));
+        Sent := AwaitRequest(Client, EnsureHandlerCommand);
+        try
+          Assert.IsNotNull(Sent, 'the handler was never requested');
+          Assert.IsFalse(Sent.Has(ComponentHandlersField), Format(
+            'the request names %s',
+            [string.Join(',', Sent.ListOf(ComponentHandlersField))]));
+          Client.Send(Format('{"v":1,"id":%d,"ok":true,"created":false}',
+            [Sent.Id]));
+        finally
+          Sent.Free;
+        end;
+      finally
+        Wired.Release;
+      end;
+    end);
 end;
 
 procedure TProtocolTests.ARenameGoesOutWithTheHandlersRidingWithIt;

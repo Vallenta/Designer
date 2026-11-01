@@ -63,6 +63,11 @@ type
   // are replayed at every Resume after the first.
   THandlerRoster = function: TArray<TCreatedHandler> of object;
 
+  // Returns the handlers wired to the events of the component named
+  // AComponent; empty for a name not held by the document.
+  TComponentHandlers = function(const AComponent: string): TArray<string>
+    of object;
+
   // One handler renamed with its component. OldName is the event map's
   // spelling; NewName is the default handler name built from the new one.
   TMethodRename = record
@@ -96,6 +101,12 @@ type
   // Returns the handler name a wired method pointer stands for, or empty for
   // a method the event map did not hand out.
   TWiredNameQuery = function(const AMethod: TMethod): string of object;
+
+  // One published event of a component and the handler name wired to it.
+  TWiredEvent = record
+    Event: string;
+    Handler: string;
+  end;
 
   // Applies an answered rename to the document. False when the rename could
   // not be applied here - no designer, a missing target, or a name now taken;
@@ -196,9 +207,13 @@ type
     FOnCurrentStep: TStepQuery;
     FOnHandlerCreated: THandlerCreated;
     FOnHandlerRoster: THandlerRoster;
+    FOnComponentHandlers: TComponentHandlers;
     FOnRenamed: TRenameAnswered;
     function Session: TDesignSession;
     procedure AskEnsure(const AHandler: TCreatedHandler; AReplay: Boolean);
+    // The handlers reported by OnComponentHandlers for AHandler's component,
+    // AHandler's own method left out.
+    function HandlersBeside(const AHandler: TCreatedHandler): TArray<string>;
     function AskRename(AToken: Integer; const AWhat: string;
       const AFields: TWireFields): string;
     procedure RenameAnswered(AToken: Integer; AOk: Boolean;
@@ -259,6 +274,11 @@ type
     // Optional; unset replays nothing.
     property OnHandlerRoster: THandlerRoster read FOnHandlerRoster
       write FOnHandlerRoster;
+    // Supplies the handlers already wired to the component of a handler
+    // request, read when the request is sent; the editor declares the new
+    // handler beside them. Optional; unset sends none.
+    property OnComponentHandlers: TComponentHandlers read FOnComponentHandlers
+      write FOnComponentHandlers;
     // Fired once for every rename request handed to the registry - on answer,
     // timeout, session death or a failed post - so a waiting row is always
     // released. Silent after Close.
@@ -344,6 +364,11 @@ function DefaultHandlerName(const AComponent, AEvent: string): string;
 // Whether AName is a Pascal identifier: an ASCII letter or underscore,
 // followed by ASCII letters, digits or underscores.
 function IsIdentifier(const AName: string): Boolean;
+
+// The published events of AComponent with a handler named by AWiredName, one
+// entry per event; an event without a named handler is left out.
+function WiredEvents(AComponent: TComponent;
+  const AWiredName: TWiredNameQuery): TArray<TWiredEvent>;
 
 // Rename pairs for AComponent's handlers whose wired name matches the default
 // handler name built from AOldName, compared case-insensitively. Hand-named
@@ -482,21 +507,15 @@ begin
   Result := True;
 end;
 
-function PatternHandlerRenames(AComponent: TComponent;
-  const AWiredName: TWiredNameQuery;
-  const AOldName, ANewName: string): TArray<TMethodRename>;
+function WiredEvents(AComponent: TComponent;
+  const AWiredName: TWiredNameQuery): TArray<TWiredEvent>;
 var
   List: PPropList;
   Count, I: Integer;
   Method: TMethod;
-  Event, Wired: string;
-  Pair, Known: TMethodRename;
-  Seen: Boolean;
+  Entry: TWiredEvent;
 begin
   Result := nil;
-  if (AComponent = nil) or not Assigned(AWiredName) or (AOldName = '') or
-     (ANewName = '') then
-    Exit;
   Count := GetPropList(AComponent.ClassInfo, [tkMethod], nil);
   if Count = 0 then
     Exit;
@@ -508,24 +527,42 @@ begin
       Method := GetMethodProp(AComponent, List^[I]);
       if Method.Code = nil then
         Continue;
-      Wired := AWiredName(Method);
-      if Wired = '' then
+      Entry.Handler := AWiredName(Method);
+      if Entry.Handler = '' then
         Continue;
-      Event := string(List^[I]^.Name);
-      if not SameText(Wired, DefaultHandlerName(AOldName, Event)) then
-        Continue;
-      Pair.OldName := Wired;
-      Pair.NewName := DefaultHandlerName(ANewName, Event);
-      // Two events (e.g. Click and OnClick) can wire the same handler and
-      // both match the pattern; it must be renamed only once.
-      Seen := False;
-      for Known in Result do
-        Seen := Seen or SameText(Known.OldName, Pair.OldName);
-      if not Seen then
-        Result := Result + [Pair];
+      Entry.Event := string(List^[I]^.Name);
+      Result := Result + [Entry];
     end;
   finally
     FreeMem(List);
+  end;
+end;
+
+function PatternHandlerRenames(AComponent: TComponent;
+  const AWiredName: TWiredNameQuery;
+  const AOldName, ANewName: string): TArray<TMethodRename>;
+var
+  Wired: TWiredEvent;
+  Pair, Known: TMethodRename;
+  Seen: Boolean;
+begin
+  Result := nil;
+  if (AComponent = nil) or not Assigned(AWiredName) or (AOldName = '') or
+     (ANewName = '') then
+    Exit;
+  for Wired in WiredEvents(AComponent, AWiredName) do
+  begin
+    if not SameText(Wired.Handler, DefaultHandlerName(AOldName, Wired.Event)) then
+      Continue;
+    Pair.OldName := Wired.Handler;
+    Pair.NewName := DefaultHandlerName(ANewName, Wired.Event);
+    // Two events (e.g. Click and OnClick) can wire the same handler and
+    // both match the pattern; it must be renamed only once.
+    Seen := False;
+    for Known in Result do
+      Seen := Seen or SameText(Known.OldName, Pair.OldName);
+    if not Seen then
+      Result := Result + [Pair];
   end;
 end;
 
@@ -544,6 +581,22 @@ begin
       Item.AddPair(PairNewField, Pair.NewName);
       List.AddElement(Item);
     end;
+    Result := List.ToJSON;
+  finally
+    List.Free;
+  end;
+end;
+
+// Wire form of a list of names, as one JSON array of strings.
+function NamesJson(const ANames: TArray<string>): string;
+var
+  List: TJSONArray;
+  Name: string;
+begin
+  List := TJSONArray.Create;
+  try
+    for Name in ANames do
+      List.Add(Name);
     Result := List.ToJSON;
   finally
     List.Free;
@@ -911,11 +964,25 @@ begin
   AskEnsure(Handler, False);
 end;
 
+function TDocumentCoupling.HandlersBeside(
+  const AHandler: TCreatedHandler): TArray<string>;
+var
+  Name: string;
+begin
+  Result := nil;
+  if not Assigned(FOnComponentHandlers) then
+    Exit;
+  for Name in FOnComponentHandlers(AHandler.Component) do
+    if not SameText(Name, AHandler.Method) then
+      Result := Result + [Name];
+end;
+
 procedure TDocumentCoupling.AskEnsure(const AHandler: TCreatedHandler;
   AReplay: Boolean);
 var
   Duty: TAnswerDuty;
   Fields: TWireFields;
+  Beside: TArray<string>;
 begin
   // Checked before the foreground grant: a grant with no request behind it
   // hands the foreground to the next process that asks for it.
@@ -937,6 +1004,9 @@ begin
     WireText(EventPropertyField, AHandler.Event),
     WireText(MethodField, AHandler.Method),
     WireStructure(SignatureField, SignatureJson(AHandler.Signature))];
+  Beside := HandlersBeside(AHandler);
+  if Length(Beside) > 0 then
+    Fields := Fields + [WireStructure(ComponentHandlersField, NamesJson(Beside))];
   if AReplay then
     Fields := Fields + [WireFlag(QuietField, True)];
   Ask(EnsureHandlerCommand, Format('the handler %s', [AHandler.Method]),

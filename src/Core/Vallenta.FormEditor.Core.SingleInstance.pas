@@ -28,8 +28,9 @@ const
   // Version field of every handover line; frozen at 0.
   ProtocolVersion = 0;
   // Version field of every session line, and the protocol reported in the
-  // attach answer. Version 2 added the optional searchPath field on open.
-  SessionProtocol = 2;
+  // attach answer. Version 2 added the optional searchPath field on open,
+  // version 3 the optional componentHandlers field on ensureEventHandler.
+  SessionProtocol = 3;
 
   // Wire command names.
   OpenCommand = 'open';
@@ -86,6 +87,10 @@ const
   // Set on a request the editor is to serve without raising its UI; sent on
   // a replayed handler request.
   QuietField = 'quiet';
+  // Handlers wired to the other events of the component named in a handler
+  // request; the editor declares the new handler beside them. Absent when
+  // there are none.
+  ComponentHandlersField = 'componentHandlers';
   // Whether the handler was created, and whether it could be removed. Both
   // are answer details, not refusals: False is still a successful answer.
   CreatedField = 'created';

@@ -377,6 +377,9 @@ type
     // inherited components and frame-held components are excluded; their
     // fields are declared elsewhere or do not exist.
     function DesignedFields: TArray<TFieldEntry>;
+    // Handlers wired to the events of the component named AComponent, each
+    // once, the root included; empty for a name not owned by the root.
+    function ComponentHandlers(const AComponent: string): TArray<string>;
     // True when an editor session is attached to the unit beside this
     // document; answered through OnCouplingQuery.
     function CodeCouplingAvailable: Boolean;
@@ -775,6 +778,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.StrUtils,
   System.UITypes,
   System.TypInfo,
   System.Generics.Defaults,
@@ -854,6 +858,23 @@ end;
 function TFormDesigner.CodeCouplingAvailable: Boolean;
 begin
   Result := Assigned(FCouplingQuery) and FCouplingQuery;
+end;
+
+function TFormDesigner.ComponentHandlers(const AComponent: string): TArray<string>;
+var
+  Component: TComponent;
+  Wired: TWiredEvent;
+begin
+  Result := nil;
+  if SameText(AComponent, FRoot.Name) then
+    Component := FRoot
+  else
+    Component := FRoot.FindComponent(AComponent);
+  if (Component = nil) or (FEventMap = nil) then
+    Exit;
+  for Wired in WiredEvents(Component, FEventMap.NameFor) do
+    if IndexText(Wired.Handler, Result) < 0 then
+      Result := Result + [Wired.Handler];
 end;
 
 function TFormDesigner.DesignedFields: TArray<TFieldEntry>;

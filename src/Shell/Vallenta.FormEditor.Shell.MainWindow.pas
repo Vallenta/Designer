@@ -216,6 +216,7 @@ type
       const AMethods: TArray<TMethodRename>;
       const ANewClassName: string): Boolean;
     function CreatedHandlers: TArray<TCreatedHandler>;
+    function ComponentHandlers(const AComponent: string): TArray<string>;
     procedure DropStep(AStep: Integer);
     procedure RenameSettled(Sender: TObject);
     procedure StepUndone(Sender: TObject; const AHandler: TCreatedHandler);
@@ -452,6 +453,7 @@ begin
   FCouplingObject.OnCurrentStep := CurrentStep;
   FCouplingObject.OnHandlerCreated := HandlerCreated;
   FCouplingObject.OnHandlerRoster := CreatedHandlers;
+  FCouplingObject.OnComponentHandlers := ComponentHandlers;
   FCouplingObject.OnRenamed := FRenames.Answered;
 end;
 
@@ -517,6 +519,14 @@ begin
   Result := nil;
   if FUndoStack <> nil then
     Result := FUndoStack.CreatedHandlers;
+end;
+
+function TMainDesignerForm.ComponentHandlers(
+  const AComponent: string): TArray<string>;
+begin
+  Result := nil;
+  if FDesigner <> nil then
+    Result := FDesigner.ComponentHandlers(AComponent);
 end;
 
 procedure TMainDesignerForm.StepUndone(Sender: TObject;

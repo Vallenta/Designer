@@ -274,7 +274,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.Environment` | The fixture directory, the single package situation a run gets (`BeginDesignerSession` / `EndDesignerSession`), the package report, and the byte comparison every case measures with |
 | `Tests.RoundTrip` | The fixture matrix, case for case |
 | `Tests.SingleInstance` | The claim taken and released, a route that finds nothing, a file routed in, a file already open answered as focused, a refusal in the core's own wording, a non-ASCII path, and seven malformed requests each asserting its own reason |
-| `Tests.Protocol` | The session protocol over a real pipe: envelope, sessions beside the handover, event routing by opener and workspace, the coupling's settle and resume emission, the created-handler marks through undo and redo, and the rename requests with their answers |
+| `Tests.Protocol` | The session protocol over a real pipe: envelope, sessions beside the handover, event routing by opener and workspace, the coupling's settle and resume emission, the created-handler marks through undo and redo, the other handlers of its component named in a handler request over a loaded form, and the rename requests with their answers |
 | `Tests.Coupling` | The rename rules against a real document with a stub editor at the far end: refusals before sending, the register, the answers and their application |
 | `Tests.FieldDiff` | The field ledger: baseline, adds and removes, acknowledgement, resume |
 | `Tests.Rename` | The designer's half of a rename end to end, including the class name that follows a root rename on the editor's answer |
@@ -305,6 +305,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.DesignHitTest` | Which messages `IsDesignMsg` consumes and which are left to the control, which component a click resolves to, the parent of the selection chrome, the load-time `Modified` report, the read-only guard, and on a data module's icon canvas the marquee under Ctrl, a drag without Ctrl selecting no tile, a Ctrl+drag from a tile moving none, and the group drag. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.Marquee` | The marquee on a form root: a Ctrl+drag from an edit, from an edit inside a panel, from a panel's background, from a tile and from the root's background, each selecting what it touches in its container and moving nothing; a panel's marquee taking none of the root's tiles and cut to the panel's client area; a marquee touching nothing selecting its container; a Ctrl+drag from inside a frame instance selecting the frame and its siblings; Ctrl+Shift drawing a marquee, a Ctrl+click selecting as a click does, and Shift read from the press's key flags; a drag on the background without Ctrl drawing no marquee, and a drag on an edit without Ctrl moving it. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.InspectorRows` | Which editing control a row offers: the pick list `paValueList` fills, and the ellipsis `paDialog` — or `paCustomDropDown` without `paValueList` — shows |
+| `Tests.InspectorGrid` | The mouse wheel over the inspector grid, sent as `WM_MOUSEWHEEL` to a grid in a window shown at the bottom of the z-order without activation: the rows scrolling in either direction with the selected row kept, and an open editor staying on its row while the rows are wheeled to the end and back, outside the client area while its row is out of view and its text unapplied, until a key in it scrolls the row back into view; the editor case runs at 96 and at 144 PPI |
 | `Tests.MainMenu` | A main menu on a designed form: the verb offered by its component editor on the context menu, and an `Items` row that opens a dialog and does not expand. Then, on a shown document, a user's steps — the menu placed from the palette, the menu designer opened through the verb, the item selected by the menu designer captioned through the inspector's write bracket — after which no menu item is drawn as a tile and the band above the client area carries a painted menu bar, read from the window's own surface. Further cases type into the menu designer: two keys reach the inspector's `Caption` editor, which holds the focus, Enter writes the caption and activates the menu designer again, a key after Enter starts a fresh edit, and Escape discards it. A key on a read-only document, or on a row without free text, opens no editor and leaves the focus where it was, and the menu designer stays in front of the document window while the inspector takes a typed key. The cases opening the menu designer need the process to be allowed into the foreground, because the menu designer selects an item only once its window is activated. The editors come from the hosted menu designer package, whose texts follow the language of its resources and are not compared |
 | `Tests.DesignerDiscovery` | How a package reaches the designer from a component it holds: `FindRootDesigner` up the owner chain, the `IDesignerNotify` query, and the nil a component outside `csDesigning` produces |
 | `Tests.IdeServices` | The `BorlandIDEServices` stub as a design package queries it during unit initialization and `Register`: the menu, action list, image list and toolbars, and the about-box calls |
@@ -506,7 +507,7 @@ resolved against.
 **`ProtocolVersion` is `0` and stays there.** The session scope added no message
 to the handover and changed none of its shapes; it added a second scope beside
 it on connections that ask for one, correlated by message id. `SessionProtocol`
-is the version of the session scope and is at `2`.
+is the version of the session scope and is at `3`.
 
 **Threading.** One thread accepts, each connection is served on a thread of its
 own, and every request is marshalled to the main thread before anything touches
@@ -558,6 +559,12 @@ here. A pending request holds an interface reference to the coupling, so the
 coupling outlives the window that created it; `Close` stops further requests and
 suppresses the callbacks and log writes of late answers, while a late field
 answer still moves the ledger.
+
+**A handler request names the component's other handlers.** `ensureEventHandler`
+carries `componentHandlers`, the handlers wired to the other events of the
+component named in it, read from the event map when the request is sent. The
+editor declares the new handler beside them, so the handlers of one component
+stay together in the unit. The field is left out when the list is empty.
 
 **The field ledger makes the coupling self-healing** (`Core.FieldLedger`). It
 holds the acknowledged field set of one document and diffs it against the
@@ -1824,6 +1831,12 @@ applies, Escape reverts, and moving focus away applies. The editing row is
 released before the write, so that a focus change caused by the write cannot
 re-enter the apply path.
 
+The mouse wheel scrolls the rows by the system's wheel setting, at most a page
+per notch, and leaves the selected row as it is. The overlay editor moves with
+its row on every scroll; while that row is out of view the editor lies outside
+the client area, clipped by the grid, and keeps its text and the focus. A key
+or a drop-down in the editor scrolls its row back into view first.
+
 A double-click activates the row from either column. On an event row it opens
 the wired handler, or, where none is wired, wires the default name and requests
 the handler. One double-click over the value cell is not Windows' to report —
@@ -2533,6 +2546,16 @@ stage is exercised deliberately.
   each press that failed the test instead makes two clicks activate the row at
   any spacing: a repeated notification for one press, or the press after a
   press that missed, then pairs against a moment ago.
+- **A draw grid moves its selection on the wheel and leaves its child controls
+  where they are when it scrolls.** The inherited `DoMouseWheelDown` and
+  `DoMouseWheelUp` step the current row, which applies and closes the
+  inspector's open editor; `TPropertyGrid` overrides both to move `TopRow`
+  instead. Once the selection survives a scroll, the overlay editor has to be
+  moved in `TopLeftChanged`: left alone it stays at its pixel position over
+  another row, after a scroll through the scroll bar as after the wheel. Its
+  position comes from `CellRect`, not from `DefaultRowHeight` and
+  `GridLineWidth`: the grid widens the line between rows with the monitor's
+  scale, so a computed offset drifts by a pixel per row from 150% upwards.
 - **Never shadow a stored property of the designed root.** The window title
   belongs to the shell precisely so a form's own `Caption` stays untouched and
   stays editable in the inspector; a frame's host is placed around it so its
