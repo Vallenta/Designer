@@ -2,7 +2,7 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
-## [0.8.4]
+## [0.8.4] - 2026-11-01
 
 ### Added
 - **Tools menu, explicit bounds** — Remove Explicit Bounds on Save leaves the explicit position and size lines out of every saved form file, such as `ExplicitHeight = 212`, and the choice is kept for the next start.
