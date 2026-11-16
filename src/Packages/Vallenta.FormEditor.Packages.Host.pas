@@ -124,14 +124,18 @@ function DiscoveryEnabled: Boolean;
 // the HostedEditors registry value.
 function HostedEditors: Boolean;
 
-// Broadcast to the IDesignNotification listeners the loaded packages
-// registered. Each listener call is exception-guarded: a failure is logged
-// and the remaining listeners still run.
+// Broadcast to the IDesignNotification listeners registered by the loaded
+// packages. Each listener call is exception-guarded: a failure is logged and
+// the remaining listeners still run. Each first makes ADesigner the designer
+// whose module is returned by CurrentModule: a listener may read the current
+// module without a nil check, as the IDE notifies only the designer of an
+// open module.
 procedure NotifyItemDeleted(const ADesigner: IDesigner; AItem: TPersistent);
 procedure NotifyItemsModified(const ADesigner: IDesigner);
 procedure NotifySelectionChanged(const ADesigner: IDesigner;
   const ASelection: IDesignerSelections);
-// Reports the designer closed for good; AGoingDormant is passed False.
+// Reports the designer closed for good; AGoingDormant is passed False. After
+// the listeners, CurrentModule stops answering ADesigner's module.
 procedure NotifyDesignerClosed(const ADesigner: IDesigner);
 
 // Status of every package this session considered, plus every IDE-installed
@@ -543,6 +547,7 @@ end;
 
 procedure NotifyItemDeleted(const ADesigner: IDesigner; AItem: TPersistent);
 begin
+  UseCurrentDesigner(ADesigner);
   BroadcastNotification('ItemDeleted',
     procedure(AListener: IDesignNotification)
     begin
@@ -552,6 +557,7 @@ end;
 
 procedure NotifyItemsModified(const ADesigner: IDesigner);
 begin
+  UseCurrentDesigner(ADesigner);
   BroadcastNotification('ItemsModified',
     procedure(AListener: IDesignNotification)
     begin
@@ -562,6 +568,7 @@ end;
 procedure NotifySelectionChanged(const ADesigner: IDesigner;
   const ASelection: IDesignerSelections);
 begin
+  UseCurrentDesigner(ADesigner);
   BroadcastNotification('SelectionChanged',
     procedure(AListener: IDesignNotification)
     begin
@@ -576,6 +583,7 @@ begin
     begin
       AListener.DesignerClosed(ADesigner, False);
     end);
+  ForgetCurrentDesigner(ADesigner);
 end;
 
 procedure IdeServiceRefused(const AService, AHow: string);

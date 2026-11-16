@@ -1166,6 +1166,7 @@ begin
     FHostDesignerObject.OnModified := HostModified;
     FHostDesignerObject.OnRenameMethod := BeginMethodRename;
     FHostDesignerObject.Coupling := FCodeCoupling;
+    FHostDesignerObject.FormFileName := FFileName;
     FHostDesigner := FHostDesignerObject;
   end;
   FHostDesignerObject.SetSelection(SelectedPersistents);
@@ -1220,6 +1221,8 @@ procedure TFormDesigner.AttachLoaded(const AFileName: string;
   const AState: TLoadedFormState);
 begin
   FFileName := AFileName;
+  if FHostDesignerObject <> nil then
+    FHostDesignerObject.FormFileName := AFileName;
   FEventMap := AEventMap;
   FPreserved := APreserved;
   FFrames := AFrames;

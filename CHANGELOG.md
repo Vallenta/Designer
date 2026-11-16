@@ -6,6 +6,7 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 
 ### Fixed
 - **Component editors, editor windows** - a window opened by a component editor appears over the design surface, such as the Fields Editor of a `TADOQuery`.
+- **Design packages, selection changes** - a selection change on the design surface raises no error in a design package that reads the current module, such as SecureBridge.
 
 
 ## [0.8.4] - 2026-11-01

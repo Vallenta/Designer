@@ -8,7 +8,8 @@ unit Vallenta.FormEditor.Tests.IdeServices;
 
 // Covers the BorlandIDEServices stub as a design package queries it during
 // unit initialization and Register: the INTAServices main menu, action list,
-// image list and toolbars, and the IOTAAboutBoxServices plugin-info calls.
+// image list and toolbars, and the IOTAAboutBoxServices plugin-info calls;
+// and the current module as a design notification listener reads it.
 //
 // Setup calls BeginDesignerSession, which installs the stub as
 // BorlandIDEServices while loading the configured design packages. The stub
@@ -21,7 +22,8 @@ uses
   DUnitX.TestFramework;
 
 type
-  // The INTAServices and IOTAAboutBoxServices surface of the stub.
+  // The INTAServices, IOTAAboutBoxServices and IOTAModuleServices surface of
+  // the stub.
   [TestFixture]
   TIdeServiceTests = class
   public
@@ -39,6 +41,10 @@ type
     procedure TheStubAnswersTheAboutBoxServices;
     [Test]
     procedure TheMainMenuCarriesTheProjectMenuAndItsOptionsItem;
+    [Test]
+    procedure TheCurrentModuleIsTheDocumentWhoseSelectionChanged;
+    [Test]
+    procedure NoModuleIsCurrentOnceItsDesignerCloses;
   end;
 
 implementation
@@ -46,12 +52,71 @@ implementation
 uses
   System.SysUtils,
   Vcl.Menus,
+  DesignIntf,
   ToolsAPI,
+  Vallenta.FormEditor.Core.Log,
+  Vallenta.FormEditor.Streaming.Loader,
+  Vallenta.FormEditor.Surface.FormDesigner,
   Vallenta.FormEditor.Tests.Environment;
+
+const
+  // Fixture loaded as the document of the current-module cases, and the
+  // component they select.
+  ModuleFixture = 'basic_form.dfm';
+  SelectedName = 'Button1';
+
+type
+  // A fixture loaded into a TFormDesigner as the shell loads a file, with its
+  // hosted designer built so that a selection change notifies the listeners.
+  TLoadedDocument = class
+  private
+    FLog: TDesignLog;
+    FDocument: TDesignDocument;
+    FDesigner: TFormDesigner;
+  public
+    constructor Create(const AFileName: string);
+    destructor Destroy; override;
+    property Designer: TFormDesigner read FDesigner;
+  end;
+
+constructor TLoadedDocument.Create(const AFileName: string);
+var
+  Loader: TFormLoader;
+begin
+  inherited Create;
+  FLog := TDesignLog.Create;
+  Loader := TFormLoader.Create(FLog);
+  try
+    Loader.Prepare(AFileName);
+    FDocument := CreateDesignDocument(Loader.RootKind);
+    FDesigner := TFormDesigner.Create(FDocument.HostForm, FDocument.Root, FLog);
+    Loader.StreamInto(FDocument.Root);
+    FDesigner.AttachLoaded(AFileName, Loader.ExtractEventMap,
+      Loader.ExtractPreserved, Loader.ExtractFrames, Loader.ExtractAncestor,
+      Loader.LoadedState);
+  finally
+    Loader.Free;
+  end;
+  Assert.IsTrue(FDesigner.HostDesigner <> nil,
+    'the document has no hosted designer');
+end;
+
+destructor TLoadedDocument.Destroy;
+begin
+  FreeAndNil(FDesigner);
+  FreeDesignDocument(FDocument);
+  FLog.Free;
+  inherited Destroy;
+end;
 
 function NativeServices: INTAServices;
 begin
   Result := BorlandIDEServices as INTAServices;
+end;
+
+function ModuleServices: IOTAModuleServices;
+begin
+  Result := BorlandIDEServices as IOTAModuleServices;
 end;
 
 procedure TIdeServiceTests.StartTheSession;
@@ -156,6 +221,56 @@ begin
       'the item did not land where the position said');
   finally
     Added.Free;
+  end;
+end;
+
+// The module is named by the unit beside the form file, the name given to a
+// form module by the IDE, and is owned by no project and holds no editors.
+procedure TIdeServiceTests.TheCurrentModuleIsTheDocumentWhoseSelectionChanged;
+var
+  Document: TLoadedDocument;
+  Module: IOTAModule;
+begin
+  Document := TLoadedDocument.Create(FixtureFile(ModuleFixture));
+  try
+    Document.Designer.SelectComponent(
+      Document.Designer.ComponentNamed(SelectedName));
+    Module := ModuleServices.CurrentModule;
+    Assert.IsTrue(Module <> nil, 'no module is current after a selection ' +
+      'change');
+    Assert.AreEqual(ChangeFileExt(FixtureFile(ModuleFixture), '.pas'),
+      Module.FileName);
+    Assert.AreEqual(0, Module.GetOwnerModuleCount,
+      'the module reports an owning project');
+    Assert.AreEqual(0, Module.ModuleFileCount, 'the module reports editors');
+  finally
+    Module := nil;
+    Document.Free;
+  end;
+end;
+
+// Host stands in for a package that still holds the designer after it closed,
+// which keeps the weak reference from clearing itself.
+procedure TIdeServiceTests.NoModuleIsCurrentOnceItsDesignerCloses;
+var
+  Document: TLoadedDocument;
+  Host: DesignIntf.IDesigner;
+begin
+  Document := TLoadedDocument.Create(FixtureFile(ModuleFixture));
+  try
+    Host := Document.Designer.HostDesigner;
+    Document.Designer.SelectComponent(
+      Document.Designer.ComponentNamed(SelectedName));
+    Assert.IsTrue(ModuleServices.CurrentModule <> nil,
+      'no module is current after a selection change');
+  finally
+    Document.Free;
+  end;
+  try
+    Assert.IsTrue(ModuleServices.CurrentModule = nil,
+      'the closed document is still the current module');
+  finally
+    Host := nil;
   end;
 end;
 

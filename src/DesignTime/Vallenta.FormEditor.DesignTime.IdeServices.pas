@@ -9,7 +9,9 @@ unit Vallenta.FormEditor.DesignTime.IdeServices;
 // BorlandIDEServices stub that lets design-time packages load and register
 // outside the IDE. Most services are inert: calls are accepted and discarded,
 // getters answer nil or an empty value. The installation directories and the
-// IDE main menu, action list, image list and toolbars are answered for real.
+// IDE main menu, action list, image list and toolbars are answered for real,
+// and CurrentModule answers a module for the designer set by
+// UseCurrentDesigner.
 //
 // A hard cast to a service the stub cannot answer raises EIntfCastError in
 // the caller; a refused query this class answers itself is recorded, and
@@ -18,6 +20,9 @@ unit Vallenta.FormEditor.DesignTime.IdeServices;
 // must stay on one thread.
 
 interface
+
+uses
+  DesignIntf;
 
 type
   // Reports one refused service: AService is the ToolsAPI interface name with
@@ -41,6 +46,18 @@ procedure ResetIdeServiceRefusals;
 // it is known. Read after a failed package load: EIntfCastError reports only
 // a localized 'interface not supported'.
 function RefusedIdeServices: TArray<string>;
+
+// Makes IOTAModuleServices.CurrentModule answer the module of ADesigner, named
+// by the ImplFileName reported by its ModuleFileNames, with no owning project
+// and no editors. The reference is weak: once ADesigner is released,
+// CurrentModule answers nil again. No effect unless InstallIdeServicesStub
+// installed this stub as BorlandIDEServices.
+procedure UseCurrentDesigner(const ADesigner: DesignIntf.IDesigner);
+
+// Makes CurrentModule answer nil when ADesigner is the current designer, for a
+// designer that closed while a package still holds a reference to it. A
+// designer set by a later UseCurrentDesigner call stays current.
+procedure ForgetCurrentDesigner(const ADesigner: DesignIntf.IDesigner);
 
 implementation
 
@@ -69,7 +86,8 @@ uses
   VisualizationServicesAPI,
   System.Types,
   Xml.XMLIntf,
-  Vallenta.FormEditor.Packages.Discovery;
+  Vallenta.FormEditor.Packages.Discovery,
+  Vallenta.FormEditor.DesignTime.IdeModule;
 
 type
   // Palette services stub; palette state and notifiers are accepted and
@@ -600,6 +618,9 @@ type
     // Name-to-TToolBar map, matched case-insensitively; one toolbar per
     // requested name, each owned by FIdeUi.
     FToolBars: TStringList;
+    // Designer whose module is returned by CurrentModule; weak, so it never
+    // keeps a released designer alive.
+    [weak] FCurrentDesigner: DesignIntf.IDesigner;
     procedure BuildIdeMenu;
     function ToolBarNamed(const AName: string): TToolBar;
 {$IF CompilerVersion >= 36.0}
@@ -869,6 +890,11 @@ var
   RefusalHandler: TServiceRefused = nil;
   RefusedServices: TStringList = nil;
 
+var
+  // The stub installed by InstallIdeServicesStub; BorlandIDEServices holds
+  // its reference for the process lifetime.
+  InstalledStub: TStubIdeServices = nil;
+
 type
   // One entry of the GUID-to-name table the refusal report is written from.
   TKnownService = record
@@ -987,9 +1013,22 @@ begin
   RefusedServices := TStringList.Create;
   RefusedServices.Sorted := True;
   RefusedServices.Duplicates := dupIgnore;
-  BorlandIDEServices := TStubIdeServices.Create;
+  InstalledStub := TStubIdeServices.Create;
+  BorlandIDEServices := InstalledStub;
   if SplashScreenServices = nil then
     SplashScreenServices := TStubSplashScreen.Create;
+end;
+
+procedure UseCurrentDesigner(const ADesigner: DesignIntf.IDesigner);
+begin
+  if InstalledStub <> nil then
+    InstalledStub.FCurrentDesigner := ADesigner;
+end;
+
+procedure ForgetCurrentDesigner(const ADesigner: DesignIntf.IDesigner);
+begin
+  if (InstalledStub <> nil) and (InstalledStub.FCurrentDesigner = ADesigner) then
+    InstalledStub.FCurrentDesigner := nil;
 end;
 
 { TStubMessageGroup }
@@ -2411,8 +2450,15 @@ begin
 end;
 
 function TStubIdeServices.CurrentModule: IOTAModule;
+var
+  Designer: DesignIntf.IDesigner;
+  ImplFileName, IntfFileName, FormFileName: string;
 begin
-  Result := nil;
+  Designer := FCurrentDesigner;
+  if Designer = nil then
+    Exit(nil);
+  Designer.ModuleFileNames(ImplFileName, IntfFileName, FormFileName);
+  Result := CreateDocumentModule(ImplFileName);
 end;
 
 function TStubIdeServices.FindFileSystem(const Name: string): IOTAFileSystem;

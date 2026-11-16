@@ -66,7 +66,8 @@ uses
   Vallenta.FormEditor.Tests.Marquee in 'Vallenta.FormEditor.Tests.Marquee.pas',
   Vallenta.FormEditor.Tests.ExplicitBounds in 'Vallenta.FormEditor.Tests.ExplicitBounds.pas',
   Vallenta.FormEditor.Tests.InspectorGrid in 'Vallenta.FormEditor.Tests.InspectorGrid.pas',
-  Vallenta.FormEditor.Tests.ComponentVerbs in 'Vallenta.FormEditor.Tests.ComponentVerbs.pas';
+  Vallenta.FormEditor.Tests.ComponentVerbs in 'Vallenta.FormEditor.Tests.ComponentVerbs.pas',
+  Vallenta.FormEditor.Tests.DesignNotifications in 'Vallenta.FormEditor.Tests.DesignNotifications.pas';
 
 var
   Runner: ITestRunner;

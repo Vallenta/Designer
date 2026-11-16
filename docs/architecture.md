@@ -225,6 +225,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 |---|---|
 | `DesignTime.Designer` | `TVallentaDesigner`, the `IDesigner` implementation hosted editors are served from; the standard property-editor registrations that only the IDE would otherwise perform; and the exception-guarded wrappers around every editor call |
 | `DesignTime.IdeServices` | The `BorlandIDEServices` stub that lets design packages load and register outside the IDE. Most services are inert; the installation directories and the IDE menu, action list, image list and toolbars are answered for real, as are the VCL dialogs on Delphi 12 and later. Every refused service is reported once per package load |
+| `DesignTime.IdeModule` | The module answered as the current module for the document of the designer that last notified the listeners: named by the unit beside the form file, owned by no project and holding no editors |
 | `DesignTime.Environment` | The `IDesignEnvironment` implementation the design-time layer requires before it will build a component designer. 32 methods, of which `GetMainWindowSize` is the one with a real answer; the rest report themselves once each |
 
 ### `Surface` — the designer and what is drawn on and around a document
@@ -312,7 +313,8 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.MainMenu` | A main menu on a designed form: the verb offered by its component editor on the context menu, and an `Items` row that opens a dialog and does not expand. Then, on a shown document, a user's steps — the menu placed from the palette, the menu designer opened through the verb, the item selected by the menu designer captioned through the inspector's write bracket — after which no menu item is drawn as a tile and the band above the client area carries a painted menu bar, read from the window's own surface. Further cases type into the menu designer: two keys reach the inspector's `Caption` editor, which holds the focus, Enter writes the caption and activates the menu designer again, a key after Enter starts a fresh edit, and Escape discards it. A key on a read-only document, or on a row without free text, opens no editor and leaves the focus where it was, and the menu designer stays in front of the document window while the inspector takes a typed key. The cases opening the menu designer need the process to be allowed into the foreground, because the menu designer selects an item only once its window is activated. The editors come from the hosted menu designer package, whose texts follow the language of its resources and are not compared |
 | `Tests.DesignerDiscovery` | How a package reaches the designer from a component it holds: `FindRootDesigner` up the owner chain, the `IDesignerNotify` query, and the nil a component outside `csDesigning` produces |
 | `Tests.ComponentVerbs` | The Fields Editor verb of an ADO and a dbExpress query run as the surface menu runs it: one window opens, inside the work area of its monitor with no document window in front, over the design surface of a window filling the work area, and inside the primary work area for a window on a monitor above the primary one |
-| `Tests.IdeServices` | The `BorlandIDEServices` stub as a design package queries it during unit initialization and `Register`: the menu, action list, image list and toolbars, and the about-box calls |
+| `Tests.IdeServices` | The `BorlandIDEServices` stub as a design package queries it during unit initialization and `Register`: the menu, action list, image list and toolbars, and the about-box calls; and the current module after a selection change and after its designer closed |
+| `Tests.DesignNotifications` | A selection change notifying every listener registered by the installed packages, with no listener failing |
 | `Tests.Diagnostics` | The stack capture and address naming in `Packages.Stacks`, and the export table `Packages.PeImage` reads. Win32 with runtime packages only |
 | `Tests.RegisterExports` | `UnitRegisterExports` in `Packages.Host`: which of a package's exports are called as a unit's `Register` procedure. The mangled name a dotted unit name produces, and the methods, generic instantiations and units of other packages that end in the same suffix and are left out. The export names are literals in the test; no package is loaded |
 | `Tests.Palette` | The palette content model, the search filter and the favourites store. The ordering cases assert that each neighbouring pair is in order rather than compare against a fixed list, because the packages a run loaded decide the content; the favourites cases write under a `Tests` subkey of the settings root, never the key the product reads |
@@ -1182,6 +1184,13 @@ VCL state survives that; state held by a window handle does not, and is put back
 Being hidden, it receives the style change synchronously, and its recreation
 would destroy every document window with it, each being one of its popup
 children, without showing any of them again.
+
+**A form without style elements must not own a system dialog.** Under a custom
+style, a message box owned by a form whose `StyleElements` is empty is taken
+over by the style's dialog hook and left unpainted: a classic title bar and an
+OK button without its caption. A message box shown with the VCL's own call is
+owned by the active window, which during the package load is the splash, so the
+splash keeps `[seBorder]`; it has no border, so its own look is unchanged.
 
 ## Icon Tiles (`Surface.Tiles`, `Surface.TileLayer`)
 
@@ -2280,6 +2289,15 @@ accept the notifier bookkeeping, retain nothing, answer nil for a document tree
 this program does not have. Serving it took the failures from 21 to 3 and the
 palette from 395 entries to 563. The three remaining are version-control plugins,
 which register no components.
+
+**A nil answer is not harmless either.** A design package may read the current
+module in a notification listener and use it without a nil check, because the
+IDE notifies only the designer of an open module. `CurrentModule` therefore
+answers a module for the designer that last notified the listeners: named by
+the unit beside the form file, owned by no project and holding no editors. The
+reference to that designer is weak, so it never keeps a released designer alive,
+and it is dropped when the designer closes, so a closed document is never the
+current module.
 
 Which interface a failing cast wanted is not determinable from the outside.
 Making the stub report every interface it refuses — through the cast that raises

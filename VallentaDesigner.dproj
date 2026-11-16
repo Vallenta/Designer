@@ -125,6 +125,7 @@
         <DCCReference Include="src\Palette\Vallenta.FormEditor.Palette.Buttons.pas"/>
         <DCCReference Include="src\Packages\Vallenta.FormEditor.Packages.Icons.pas"/>
         <DCCReference Include="src\DesignTime\Vallenta.FormEditor.DesignTime.IdeServices.pas"/>
+        <DCCReference Include="src\DesignTime\Vallenta.FormEditor.DesignTime.IdeModule.pas"/>
         <DCCReference Include="src\DesignTime\Vallenta.FormEditor.DesignTime.Environment.pas"/>
         <DCCReference Include="src\Packages\Vallenta.FormEditor.Packages.Host.pas"/>
         <DCCReference Include="src\DesignTime\Vallenta.FormEditor.DesignTime.Designer.pas"/>

@@ -14,7 +14,7 @@ object SplashForm: TSplashForm
   Font.Name = 'Segoe UI'
   Font.Style = []
   Position = poScreenCenter
-  StyleElements = []
+  StyleElements = [seBorder]
   OnCreate = FormCreate
   TextHeight = 20
   object ImageBackground: TImage

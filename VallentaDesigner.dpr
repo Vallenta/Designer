@@ -49,6 +49,7 @@ uses
   Vallenta.FormEditor.Palette.Buttons in 'src\Palette\Vallenta.FormEditor.Palette.Buttons.pas',
   Vallenta.FormEditor.Packages.Icons in 'src\Packages\Vallenta.FormEditor.Packages.Icons.pas',
   Vallenta.FormEditor.DesignTime.IdeServices in 'src\DesignTime\Vallenta.FormEditor.DesignTime.IdeServices.pas',
+  Vallenta.FormEditor.DesignTime.IdeModule in 'src\DesignTime\Vallenta.FormEditor.DesignTime.IdeModule.pas',
   Vallenta.FormEditor.DesignTime.Environment in 'src\DesignTime\Vallenta.FormEditor.DesignTime.Environment.pas',
   Vallenta.FormEditor.Packages.Host in 'src\Packages\Vallenta.FormEditor.Packages.Host.pas',
   Vallenta.FormEditor.DesignTime.Designer in 'src\DesignTime\Vallenta.FormEditor.DesignTime.Designer.pas',

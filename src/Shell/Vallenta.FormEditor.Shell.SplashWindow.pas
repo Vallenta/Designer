@@ -25,6 +25,10 @@ type
   // Splash form. The backdrop and the logo are PNG images stored in the .dfm;
   // the labels and the progress bar are controls placed over them. The 800 x
   // 470 backdrop is stretched when the form scales above 96 DPI.
+  // StyleElements is [seBorder], never []: a message box shown by a design
+  // package during the load is owned by the splash, and under a custom style a
+  // box owned by a form without style elements is left unpainted. The form
+  // has no border, so seBorder changes nothing on it.
   TSplashForm = class(TForm)
     // Controls and event handlers bound by the .dfm.
     ImageBackground: TImage;

@@ -91,6 +91,7 @@ type
     FOnRenameMethod: TMethodRenameRequest;
     FOnInspectorRowRequest: TInspectorRowRequest;
     FOnInspectorEditRequest: TInspectorEditRequest;
+    FFormFileName: string;
     procedure NoteOnce(const AKey, AText: string);
     procedure NoteStub(const AMethod: string);
     procedure NoteUncoupled(const AMethod, AWanted: string);
@@ -135,6 +136,10 @@ type
     // Target of ModalEdit; while unassigned, ModalEdit logs once.
     property OnInspectorEditRequest: TInspectorEditRequest
       read FOnInspectorEditRequest write FOnInspectorEditRequest;
+    // Full path of the document's form file, reported by ModuleFileNames
+    // together with the unit of the same name beside it; empty for a document
+    // not loaded from a file, and ModuleFileNames then reports empty names.
+    property FormFileName: string read FFormFileName write FFormFileName;
 
     { IHostDesignerState }
     function ModificationCount: Integer;
@@ -1059,7 +1064,12 @@ end;
 procedure TVallentaDesigner.ModuleFileNames(var ImplFileName, IntfFileName,
   FormFileName: string);
 begin
-  NoteStub('ModuleFileNames');
+  FormFileName := FFormFileName;
+  if FFormFileName <> '' then
+    ImplFileName := ChangeFileExt(FFormFileName, '.pas')
+  else
+    ImplFileName := '';
+  IntfFileName := '';
 end;
 
 procedure TVallentaDesigner.ModalEdit(EditKey: Char;
