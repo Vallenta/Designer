@@ -8,9 +8,9 @@ unit Vallenta.FormEditor.DesignTime.Environment;
 
 // IDesignEnvironment implementation for the design-time layer: the vcldesigner
 // package's initializer requires one, and nothing outside the IDE supplies it.
-// Most methods return a fixed value; GetMainWindowSize reports the bounds the
-// provider set by UseWindowBounds supplies, and the executable and app data
-// paths are real. Nothing here is synchronized.
+// Most methods return a fixed value; GetMainWindowSize reports the rectangle
+// supplied by the provider set through UseWindowBounds, and the executable and
+// app data paths are real. Nothing here is synchronized.
 //
 // The interface ships only inside designide.dcp; the 32 signatures here were
 // recovered by trial compilation against 37.0. An instance handed to the
@@ -23,6 +23,8 @@ uses
   System.Types,
   System.Classes,
   System.IniFiles,
+  Vcl.Controls,
+  Vcl.Forms,
   DesignIntf,
   ComponentDesigner,
   Events;
@@ -63,9 +65,12 @@ type
     function GetToolSelected: Boolean;
     function GetCurCompClass: IInternalPaletteItem;
     function GetCurTime: Integer;
-    // Rect design-time dialogs position themselves in: the bounds from the
-    // provider set by UseWindowBounds, or the desktop work area when no
-    // provider is set or the provider returns False.
+    // Screen rectangle directly above the position where a design window
+    // opens: the provider's rectangle, or a zero-height rectangle along the
+    // top of the primary work area when no provider is set or the provider
+    // returns False. A design window opens at a fixed horizontal position on
+    // the primary monitor, so the bottom edge is kept within the vertical
+    // range of the primary work area.
     function GetMainWindowSize: TRect;
     function GetWorkspaceOrigin: TPoint;
     function GetPackagesEvInstalled: TEvent;
@@ -91,21 +96,27 @@ type
     property OnCall: TEnvironmentCall read FOnCall write FOnCall;
   end;
 
-  // Supplies the bounds design-time dialogs are placed over. Returns False
-  // when no bounds are available, leaving ABounds untouched.
+  // Supplies the screen rectangle directly above the position where a design
+  // window opens. Returns False when there is none, leaving ABounds
+  // untouched.
   TWindowBoundsProvider = function(out ABounds: TRect): Boolean of object;
 
-// Sets the provider GetMainWindowSize reads. The provider is held module-wide
+// Sets the provider read by GetMainWindowSize. The provider is held module-wide
 // beyond the lifetime of the object supplying it, so that object must call
 // UseWindowBounds(nil) before it is destroyed.
 procedure UseWindowBounds(const AProvider: TWindowBoundsProvider);
+
+// Screen rectangle of AWindow from its top edge to the top of ASurface's
+// client area, the answer for a document window: a design window then opens
+// over the top of its design surface. ASurface must lie inside AWindow.
+function WindowHeader(AWindow: TCustomForm; ASurface: TControl): TRect;
 
 implementation
 
 uses
   System.SysUtils,
-  System.IOUtils,
-  Vcl.Forms;
+  System.Math,
+  System.IOUtils;
 
 var
   WindowBounds: TWindowBoundsProvider = nil;
@@ -113,6 +124,12 @@ var
 procedure UseWindowBounds(const AProvider: TWindowBoundsProvider);
 begin
   WindowBounds := AProvider;
+end;
+
+function WindowHeader(AWindow: TCustomForm; ASurface: TControl): TRect;
+begin
+  Result := AWindow.BoundsRect;
+  Result.Bottom := ASurface.ClientToScreen(TPoint.Zero).Y;
 end;
 
 constructor TDesignEnvironmentStub.Create;
@@ -220,10 +237,16 @@ begin
 end;
 
 function TDesignEnvironmentStub.GetMainWindowSize: TRect;
+var
+  WorkArea: TRect;
 begin
   Note('GetMainWindowSize');
+  WorkArea := Screen.WorkAreaRect;
   if not (Assigned(WindowBounds) and WindowBounds(Result)) then
-    Result := Screen.WorkAreaRect;
+    Result := TRect.Create(WorkArea.Left, WorkArea.Top, WorkArea.Right,
+      WorkArea.Top);
+  Result.Bottom := EnsureRange(Result.Bottom, WorkArea.Top, WorkArea.Bottom);
+  Result.Top := Min(Result.Top, Result.Bottom);
 end;
 
 function TDesignEnvironmentStub.GetWorkspaceOrigin: TPoint;

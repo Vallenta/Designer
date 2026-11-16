@@ -104,6 +104,7 @@
         <DCCReference Include="Vallenta.FormEditor.Tests.Marquee.pas"/>
         <DCCReference Include="Vallenta.FormEditor.Tests.ExplicitBounds.pas"/>
         <DCCReference Include="Vallenta.FormEditor.Tests.InspectorGrid.pas"/>
+        <DCCReference Include="Vallenta.FormEditor.Tests.ComponentVerbs.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

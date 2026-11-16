@@ -412,7 +412,7 @@ function TDesignerCore.FrontWindowBounds(out ABounds: TRect): Boolean;
 begin
   Result := FInFront <> nil;
   if Result then
-    ABounds := FInFront.BoundsRect;
+    ABounds := WindowHeader(FInFront, FInFront.DesignSurfaceBox);
 end;
 
 function TDesignerCore.NewWindow: TMainDesignerForm;

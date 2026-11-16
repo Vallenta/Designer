@@ -2,6 +2,12 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
+## [0.8.5] - 2026-11-16
+
+### Fixed
+- **Component editors, editor windows** - a window opened by a component editor appears over the design surface, such as the Fields Editor of a `TADOQuery`.
+
+
 ## [0.8.4] - 2026-11-01
 
 ### Added

@@ -311,6 +311,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.InspectorGrid` | The mouse wheel over the inspector grid, sent as `WM_MOUSEWHEEL` to a grid in a window shown at the bottom of the z-order without activation: the rows scrolling in either direction with the selected row kept, and an open editor staying on its row while the rows are wheeled to the end and back, outside the client area while its row is out of view and its text unapplied, until a key in it scrolls the row back into view; the editor case runs at 96 and at 144 PPI |
 | `Tests.MainMenu` | A main menu on a designed form: the verb offered by its component editor on the context menu, and an `Items` row that opens a dialog and does not expand. Then, on a shown document, a user's steps — the menu placed from the palette, the menu designer opened through the verb, the item selected by the menu designer captioned through the inspector's write bracket — after which no menu item is drawn as a tile and the band above the client area carries a painted menu bar, read from the window's own surface. Further cases type into the menu designer: two keys reach the inspector's `Caption` editor, which holds the focus, Enter writes the caption and activates the menu designer again, a key after Enter starts a fresh edit, and Escape discards it. A key on a read-only document, or on a row without free text, opens no editor and leaves the focus where it was, and the menu designer stays in front of the document window while the inspector takes a typed key. The cases opening the menu designer need the process to be allowed into the foreground, because the menu designer selects an item only once its window is activated. The editors come from the hosted menu designer package, whose texts follow the language of its resources and are not compared |
 | `Tests.DesignerDiscovery` | How a package reaches the designer from a component it holds: `FindRootDesigner` up the owner chain, the `IDesignerNotify` query, and the nil a component outside `csDesigning` produces |
+| `Tests.ComponentVerbs` | The Fields Editor verb of an ADO and a dbExpress query run as the surface menu runs it: one window opens, inside the work area of its monitor with no document window in front, over the design surface of a window filling the work area, and inside the primary work area for a window on a monitor above the primary one |
 | `Tests.IdeServices` | The `BorlandIDEServices` stub as a design package queries it during unit initialization and `Register`: the menu, action list, image list and toolbars, and the about-box calls |
 | `Tests.Diagnostics` | The stack capture and address naming in `Packages.Stacks`, and the export table `Packages.PeImage` reads. Win32 with runtime packages only |
 | `Tests.RegisterExports` | `UnitRegisterExports` in `Packages.Host`: which of a package's exports are called as a unit's `Register` procedure. The mangled name a dotted unit name produces, and the methods, generic instantiations and units of other packages that end in the same suffix and are left out. The export names are literals in the test; no package is loaded |
@@ -363,7 +364,11 @@ never shown and are not optional:
   through a hand-written `CreateParams`.
 - The design-time layer's `GetMainWindowSize` is answered from the *active
   document window* through a provider the core installs, because
-  `Application.MainForm` is a window with no meaningful size.
+  `Application.MainForm` is a window with no meaningful size. A design window
+  opens directly below the bottom edge of that answer, so the answer is the
+  window's top strip, from its top edge to the top of the design surface, and
+  the design window opens over the surface. The full window rectangle would
+  place it below the window, off screen when the window is maximized.
 
 **A refusal reaches a terminal when there is one.** `Core.Console` writes to the
 inherited standard output when one exists, which covers both a console and
@@ -2207,8 +2212,14 @@ case.
 `DesignTime.Environment` is the first half of the answer: the environment object
 a component designer cannot be built without. It is installed by `Packages.Host`
 alongside the registration hooks, and the core installs the provider that answers
-`GetMainWindowSize` from the active document window. Of its 32 methods that is
-the one with a real answer; the rest report themselves once each, so what a
+`GetMainWindowSize` from the active document window, as the strip above its
+design surface (`WindowHeader`). With no document window the answer is a
+zero-height rectangle along the top of the primary work area. A design window
+opens at a fixed horizontal position on the primary monitor, so the bottom edge
+of the answer is kept within the vertical range of the primary work area; a
+document window on a monitor above or below the primary one then still gets its
+design windows on screen. Besides `GetMainWindowSize`, only the path methods
+compute their answer, and every method reports its first call once, so what a
 package actually requires is established from evidence.
 
 **The second half is the IDE's own designer package, completed rather than
