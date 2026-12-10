@@ -138,14 +138,15 @@ Delphi 12 cannot load Delphi 13's design packages.
 Open `VallentaDesigner.dproj` in the IDE and build, or from a shell:
 
 ```
-call "%BDS%\bin\rsvars.bat"
+call "C:\Program Files (x86)\Embarcadero\Studio\<release>\bin\rsvars.bat"
 msbuild VallentaDesigner.dproj /t:Build /p:Config=Release /p:Platform=Win32
 ```
 
-Output is written to `bin\Win32\<Config>\<release>\`, where `<release>` is `22.0`, `23.0` or
-`37.0` — the release is derived from the compiler performing the build, so the three binaries
-stand side by side without a rebuild between them. `scripts\build-all.ps1` builds with every
-supported release installed on the machine.
+`<release>` is `22.0`, `23.0` or `37.0`, and the path shown is the default installation
+directory. Calling the `rsvars.bat` of a release selects that release for the build, and the
+output is written to `bin\Win32\<Config>\<release>\`, so the binaries of the three releases are
+kept apart without a rebuild between them. `scripts\build-all.ps1` builds with every supported
+release installed on the machine.
 
 The test suite is a console program that exits with the number of failures. It compiles DUnitX
 from [source](https://github.com/VSoftTechnologies/DUnitX); set `DUNITX` to a clone of that
@@ -241,15 +242,8 @@ built on other forms. FMX forms and designing inside a VS Code tab are not imple
 ## Contributing
 
 The source is published so that bugs can be found and fixed by the developers who hit them.
-Issues and pull requests are welcome.
-
-- Build and run the test suite before opening a pull request; see Build above.
-- Every `.pas` and `.dpr` opens with the five-line MIT header. Copy it from any existing unit.
-- Comments are English and document declarations rather than narrate bodies: the `interface`
-  section is documented uniformly, implementation bodies stay bare.
-- [docs/architecture.md](docs/architecture.md) describes the constraint each part is written
-  under. Its **Constraints and Pitfalls** chapter collects the ones that compile cleanly and
-  break behaviour.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) describes how a pull
+request is prepared, reviewed and merged.
 
 ## License
 

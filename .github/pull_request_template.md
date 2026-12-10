@@ -11,6 +11,8 @@ Closes #
 - [ ] The test suite was built and run, and reports no failures
 - [ ] New units carry the five-line licence header, copied from an existing unit
 - [ ] Comments document declarations; implementation bodies are left bare
+- [ ] Everything in this change is written from scratch; no source from the Delphi runtime, the VCL or a component library was copied into it
+- [ ] `CHANGELOG.md` is left unchanged
 
 ## Tested against
 
