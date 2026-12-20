@@ -2,7 +2,7 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
-## [0.8.5] - 2026-11-16
+## [0.8.5] - 2026-12-20
 
 ### Added
 - **Design surface, form and frame size** - a selected form or frame shows grab handles on its right and bottom edges, and dragging one resizes it, such as a form without a sizing border.
