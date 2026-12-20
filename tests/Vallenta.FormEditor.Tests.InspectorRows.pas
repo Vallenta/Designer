@@ -8,9 +8,10 @@ unit Vallenta.FormEditor.Tests.InspectorRows;
 
 // Which editing control the inspector offers for a property row - a pick list
 // for paValueList, an ellipsis for paDialog or for paCustomDropDown without
-// paValueList - which rows take typed text, and the rows below Font. The
-// designer session starts once per process, on the first case to run: it
-// registers the standard property editors and loads the design-time packages.
+// paValueList - which rows take typed text, the rows below Font, and the child
+// rows of a selection of two controls. The designer session starts once per
+// process, on the first case to run: it registers the standard property
+// editors and loads the design-time packages.
 //
 // Editor attributes reach the rows only while the HostedEditors setting is on;
 // otherwise TPropertyModel builds the rows from type information, where
@@ -43,6 +44,18 @@ type
     procedure AnEnumRowTakesTypedText;
     [Test]
     procedure ASetElementRowTakesOnlyTrueOrFalse;
+    [Test]
+    procedure TheAnchorsOfTwoControlsAreEditableTogether;
+    [Test]
+    procedure AnAnchorIsWrittenIntoTheAnchorsOfEachControl;
+    [Test]
+    procedure AnAnchorTheTwoControlsDisagreeOnShowsNoValue;
+    [Test]
+    procedure TheFontOfAPanelAndALabelIsEditableTogether;
+    [Test]
+    procedure AFontStyleIsWrittenIntoTheStyleOfEachFont;
+    [Test]
+    procedure AnAnchorRefusedByOneComponentIsWrittenToNone;
   end;
 
 implementation
@@ -51,11 +64,15 @@ uses
   Winapi.Windows,
   System.Classes,
   System.SysUtils,
+  System.TypInfo,
   Vcl.Controls,
   Vcl.Forms,
+  Vcl.Graphics,
+  Vcl.StdCtrls,
   Vcl.ExtCtrls,
   DesignIntf,
   Vallenta.FormEditor.Core.Log,
+  Vallenta.FormEditor.DesignTime.Designer,
   Vallenta.FormEditor.Streaming.RootClassifier,
   Vallenta.FormEditor.Streaming.Loader,
   Vallenta.FormEditor.Surface.FormDesigner,
@@ -348,6 +365,284 @@ begin
       'the akLeft row refused TRUE: ' + Row.LastError);
     Assert.IsTrue(akLeft in Session.Control.Anchors,
       'akLeft is not in the anchors of the panel after TRUE');
+  finally
+    Session.Release;
+  end;
+end;
+
+// Places ASecond beside the panel of the session and rebuilds the model over
+// both controls from the hosted editors. Asserts the row source before and
+// after the rebuild.
+procedure SelectWith(var ASession: TInspectorSession; ASecond: TControl);
+var
+  FontRow: TPropertyRow;
+begin
+  Assert.IsTrue(ASession.RowNamed('Font').HasDialog,
+    'premise: the rows of the panel come from the hosted editors');
+  ASecond.Parent := ASession.Document.HostForm;
+  ASecond.SetBounds(10, 70, 100, 50);
+  ASession.Model.BuildMany([TPersistent(ASession.Control), TPersistent(ASecond)],
+    ASession.Document.Root, ASession.Designer.EventMap, False,
+    ASession.Designer.HostDesigner);
+  FontRow := ASession.RowNamed('Font');
+  Assert.IsTrue((FontRow <> nil) and FontRow.HasDialog,
+    'premise: the rows of the two controls come from the hosted editors');
+end;
+
+// Set value AValue of the set type AInfo as text in brackets, such as
+// [akLeft,akTop].
+function SetText(AInfo: PTypeInfo; AValue: Integer): string;
+begin
+  Result := SetToString(AInfo, AValue, True);
+end;
+
+// GitHub issue #26: with two controls selected, the Anchors row offers its
+// element rows, and a write through one of them reaches both controls. The two
+// controls share their anchors.
+procedure TInspectorRowTests.TheAnchorsOfTwoControlsAreEditableTogether;
+const
+  SharedAnchors = [akRight, akBottom];
+var
+  Session: TInspectorSession;
+  Second: TPanel;
+  AnchorsRow, Row: TPropertyRow;
+begin
+  Session.Build;
+  try
+    Second := TPanel.Create(Session.Document.Root);
+    Session.Control.Anchors := SharedAnchors;
+    Second.Anchors := SharedAnchors;
+    SelectWith(Session, Second);
+
+    AnchorsRow := Session.RowNamed('Anchors');
+    Assert.IsNotNull(AnchorsRow, 'the model of two panels has no Anchors row');
+    Row := ChildNamed(AnchorsRow, 'akRight');
+    Assert.IsNotNull(Row, 'the Anchors row of two panels has no akRight row');
+    Assert.IsTrue(SameText('True', Row.ValueText),
+      'the akRight row of two panels sharing akRight shows ' + Row.ValueText);
+
+    Row := ChildNamed(AnchorsRow, 'akLeft');
+    Assert.IsNotNull(Row, 'the Anchors row of two panels has no akLeft row');
+    Assert.IsTrue(Row.CanEdit, 'the akLeft row of two panels is read-only');
+    Assert.IsTrue(Row.SetValueText('True'),
+      'the akLeft row of two panels refused True: ' + Row.LastError);
+
+    Row := ChildNamed(AnchorsRow, 'akRight');
+    Assert.IsTrue(Row.SetValueText('False'),
+      'the akRight row of two panels refused False: ' + Row.LastError);
+
+    Assert.AreEqual('[akLeft,akBottom]',
+      SetText(TypeInfo(TAnchors), Byte(Session.Control.Anchors)),
+      'the anchors of the first panel');
+    Assert.AreEqual('[akLeft,akBottom]',
+      SetText(TypeInfo(TAnchors), Byte(Second.Anchors)),
+      'the anchors of the second panel');
+  finally
+    Session.Release;
+  end;
+end;
+
+// GitHub issue #26: an element row of two controls with different anchors
+// changes that anchor in the anchors of each control and keeps the others of
+// each, and reports the write to the designer.
+procedure TInspectorRowTests.AnAnchorIsWrittenIntoTheAnchorsOfEachControl;
+var
+  Session: TInspectorSession;
+  Second: TPanel;
+  AnchorsRow, Row: TPropertyRow;
+  Count: Integer;
+begin
+  Session.Build;
+  try
+    Second := TPanel.Create(Session.Document.Root);
+    Session.Control.Anchors := [akLeft, akTop];
+    Second.Anchors := [akRight, akBottom];
+    SelectWith(Session, Second);
+    AnchorsRow := Session.RowNamed('Anchors');
+    Assert.IsNotNull(AnchorsRow, 'the model of two panels has no Anchors row');
+
+    Row := ChildNamed(AnchorsRow, 'akBottom');
+    Assert.IsNotNull(Row, 'the Anchors row of two panels has no akBottom row');
+    Count := ModificationCountOf(Session.Designer.HostDesigner);
+    Assert.IsTrue(Row.SetValueText('True'),
+      'the akBottom row of two panels refused True: ' + Row.LastError);
+    Assert.IsTrue(ModificationCountOf(Session.Designer.HostDesigner) > Count,
+      'the write through the akBottom row was not reported to the designer');
+    Assert.AreEqual('[akLeft,akTop,akBottom]',
+      SetText(TypeInfo(TAnchors), Byte(Session.Control.Anchors)),
+      'the anchors of the first panel after akBottom True');
+    Assert.AreEqual('[akRight,akBottom]',
+      SetText(TypeInfo(TAnchors), Byte(Second.Anchors)),
+      'the anchors of the second panel after akBottom True');
+
+    Row := ChildNamed(AnchorsRow, 'akLeft');
+    Assert.IsNotNull(Row, 'the Anchors row of two panels has no akLeft row');
+    Assert.IsTrue(Row.SetValueText('False'),
+      'the akLeft row of two panels refused False: ' + Row.LastError);
+    Assert.AreEqual('[akTop,akBottom]',
+      SetText(TypeInfo(TAnchors), Byte(Session.Control.Anchors)),
+      'the anchors of the first panel after akLeft False');
+    Assert.AreEqual('[akRight,akBottom]',
+      SetText(TypeInfo(TAnchors), Byte(Second.Anchors)),
+      'the anchors of the second panel after akLeft False');
+  finally
+    Session.Release;
+  end;
+end;
+
+// GitHub issue #26: an element row of two controls shows its value only when
+// both controls agree on it, as the Anchors row itself does.
+procedure TInspectorRowTests.AnAnchorTheTwoControlsDisagreeOnShowsNoValue;
+var
+  Session: TInspectorSession;
+  Second: TPanel;
+  AnchorsRow, Row: TPropertyRow;
+begin
+  Session.Build;
+  try
+    Second := TPanel.Create(Session.Document.Root);
+    Session.Control.Anchors := [akLeft, akTop];
+    Second.Anchors := [akLeft];
+    SelectWith(Session, Second);
+    AnchorsRow := Session.RowNamed('Anchors');
+    Assert.IsNotNull(AnchorsRow, 'the model of two panels has no Anchors row');
+    Assert.AreEqual('', AnchorsRow.ValueText,
+      'the Anchors row of two panels with different anchors');
+    Row := ChildNamed(AnchorsRow, 'akLeft');
+    Assert.IsNotNull(Row, 'the Anchors row of two panels has no akLeft row');
+    Assert.IsTrue(SameText('True', Row.ValueText),
+      'the akLeft row of two panels sharing akLeft shows ' + Row.ValueText);
+    Row := ChildNamed(AnchorsRow, 'akTop');
+    Assert.IsNotNull(Row, 'the Anchors row of two panels has no akTop row');
+    Assert.AreEqual('', Row.ValueText,
+      'the akTop row of two panels of which one has akTop');
+  finally
+    Session.Release;
+  end;
+end;
+
+// GitHub issue #26: the rows below the Font row of a panel and a label show a
+// value only when both fonts agree on it, and a write reaches both fonts.
+procedure TInspectorRowTests.TheFontOfAPanelAndALabelIsEditableTogether;
+const
+  WrittenSize = 14;
+var
+  Session: TInspectorSession;
+  Second: TLabel;
+  Row: TPropertyRow;
+begin
+  Session.Build;
+  try
+    Second := TLabel.Create(Session.Document.Root);
+    Session.Control.Font.Size := 9;
+    Second.Font.Size := 11;
+    SelectWith(Session, Second);
+    Row := ChildNamed(Session.RowNamed('Font'), 'Size');
+    Assert.IsNotNull(Row, 'the Font row of a panel and a label has no Size row');
+    Assert.AreEqual('', Row.ValueText,
+      'the Size row of a panel and a label with different font sizes');
+    Assert.IsTrue(Row.CanEdit,
+      'the Size row of a panel and a label is read-only');
+    Assert.IsTrue(Row.SetValueText(IntToStr(WrittenSize)),
+      'the Size row of a panel and a label refused ' + IntToStr(WrittenSize) +
+      ': ' + Row.LastError);
+    Assert.AreEqual(WrittenSize, Session.Control.Font.Size,
+      'the font size of the panel');
+    Assert.AreEqual(WrittenSize, Second.Font.Size,
+      'the font size of the label');
+    Assert.AreEqual(IntToStr(WrittenSize), Row.ValueText,
+      'the Size row after the write');
+  finally
+    Session.Release;
+  end;
+end;
+
+// GitHub issue #26: an element row of a set below a sub-object, fsUnderline
+// below Font and Style, changes that style in the font of each control and
+// keeps the other styles of each.
+procedure TInspectorRowTests.AFontStyleIsWrittenIntoTheStyleOfEachFont;
+var
+  Session: TInspectorSession;
+  Second: TLabel;
+  Row: TPropertyRow;
+begin
+  Session.Build;
+  try
+    Second := TLabel.Create(Session.Document.Root);
+    Session.Control.Font.Style := [fsBold];
+    Second.Font.Style := [fsItalic];
+    SelectWith(Session, Second);
+    Row := ChildNamed(ChildNamed(Session.RowNamed('Font'), 'Style'),
+      'fsUnderline');
+    Assert.IsNotNull(Row,
+      'the Font row of a panel and a label has no Style and fsUnderline row');
+    Assert.IsTrue(Row.SetValueText('True'),
+      'the fsUnderline row of a panel and a label refused True: ' +
+      Row.LastError);
+    Assert.AreEqual('[fsBold,fsUnderline]',
+      SetText(TypeInfo(TFontStyles), Byte(Session.Control.Font.Style)),
+      'the font style of the panel');
+    Assert.AreEqual('[fsItalic,fsUnderline]',
+      SetText(TypeInfo(TFontStyles), Byte(Second.Font.Style)),
+      'the font style of the label');
+  finally
+    Session.Release;
+  end;
+end;
+
+type
+  // Component with an Anchors set whose setter raises while Refuse is True.
+  TRefusingHolder = class(TComponent)
+  private
+    FAnchors: TAnchors;
+    FRefuse: Boolean;
+    procedure SetAnchors(AValue: TAnchors);
+  public
+    // True makes every write of Anchors raise.
+    property Refuse: Boolean read FRefuse write FRefuse;
+  published
+    // Set property edited through the hosted set editors.
+    property Anchors: TAnchors read FAnchors write SetAnchors;
+  end;
+
+procedure TRefusingHolder.SetAnchors(AValue: TAnchors);
+begin
+  if FRefuse then
+    raise Exception.Create('this holder refuses new anchors');
+  FAnchors := AValue;
+end;
+
+// GitHub issue #26: an element write refused by the setter of one selected
+// component is refused with a reason and leaves the set of every component as
+// it was, including the components written before the refusal.
+procedure TInspectorRowTests.AnAnchorRefusedByOneComponentIsWrittenToNone;
+var
+  Session: TInspectorSession;
+  First, Second: TRefusingHolder;
+  Row: TPropertyRow;
+begin
+  Session.Build;
+  try
+    First := TRefusingHolder.Create(Session.Document.Root);
+    Second := TRefusingHolder.Create(Session.Document.Root);
+    First.Anchors := [akLeft];
+    Second.Anchors := [akTop];
+    Second.Refuse := True;
+    Session.Model.BuildMany([TPersistent(First), TPersistent(Second)],
+      Session.Document.Root, Session.Designer.EventMap, False,
+      Session.Designer.HostDesigner);
+    Row := ChildNamed(Session.RowNamed('Anchors'), 'akBottom');
+    Assert.IsNotNull(Row, 'the Anchors row of two holders has no akBottom row');
+    Assert.IsFalse(Row.SetValueText('True'),
+      'the akBottom row accepted True although the second holder refused it');
+    Assert.AreNotEqual('', Row.LastError,
+      'the akBottom row refused True without a reason');
+    Assert.AreEqual('[akLeft]',
+      SetText(TypeInfo(TAnchors), Byte(First.Anchors)),
+      'the anchors of the first holder after the refused write');
+    Assert.AreEqual('[akTop]',
+      SetText(TypeInfo(TAnchors), Byte(Second.Anchors)),
+      'the anchors of the second holder after the refused write');
   finally
     Session.Release;
   end;
