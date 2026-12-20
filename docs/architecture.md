@@ -307,10 +307,11 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.Hover` | The hover feedback: the component under the mouse outlined and named, the root showing nothing and a selected control named without an outline, a control cut by its container outlined where it shows, a tile outlined where its adorner runs, a claimed spot hovered with its control, a frame named by its declared class and a placeholder by the preserved one; a press, the wheel, a key other than Shift, Ctrl and Alt, the focus leaving, a grab handle, a selection change, an edit, a leave off the surface and a leave onto the root's caption ending it, and a leave onto another control of the surface keeping it; an armed palette item and a drag showing none; the same on a data module's icon canvas, which takes the outline off itself when it lets go of its designer; and the hint's stages, with the hint window shown for real through a subclass that allows it and runs the pauses itself; and on a document embedded in a window scaled to 120 PPI, the first outline after opening lying where the next one does. Moves the system cursor, and two cases show their document topmost without activating it, so an interactive desktop session is required |
 | `Tests.Tiles` | `IsNonVisual`, `TileAt` and `PaintDesignBackground`: which components of a root are drawn as tiles, a component written by a parent staying untiled before it has a parent, which tile a point hits, and where the grid dots land, also under a window or viewport origin moved the way a control's request for its parent's background moves it |
 | `Tests.DesignHitTest` | Which messages `IsDesignMsg` consumes and which are left to the control, which component a click resolves to, the parent of the selection chrome, the load-time `Modified` report, the read-only guard, and on a data module's icon canvas the marquee under Ctrl, a drag without Ctrl selecting no tile, a Ctrl+drag from a tile moving none, and the group drag. Moves the system cursor, so an interactive desktop session is required |
+| `Tests.RootHandles` | The grab handles of a selected root, on a form without a sizing border, a form with one and a frame, each embedded in a shown window: draggable handles on the right edge, the bottom edge and the bottom-right corner, inside their parent's client area, and no other handle; a drag on the corner handle showing its outline inside the client area of the outline's parent, then growing the client area by the distance dragged within one grid step, keeping the stored position and the form's `Position`, moving the handle to the new corner and recording one undo step; a form root's handles on its edges after a resize of its window and after a rescale of the window holding it; a form root keeping the client size of a handle drag and of a resize through its window frame through a rescale to its current PPI, which applies a form's stored client size again; a form root and a frame root keeping their size, stored position, document image and clean state through a rescale of the window holding them, sent in the message order of a monitor change, the frame's host its size, and the hook host no design instance afterwards; a form root keeping the client size of an inspector `Width` edit through a rescale to its current PPI; a form root left as authored when its window is resized inside a monitor change; the eight handles of a control anchored to the right edge on its new bounds after a resize of the form's window; and a drag hiding a frame root's scroll bar ending on the grid. Moves the system cursor, so an interactive desktop session is required |
 | `Tests.Marquee` | The marquee on a form root: a Ctrl+drag from an edit, from an edit inside a panel, from a panel's background, from a tile and from the root's background, each selecting what it touches in its container and moving nothing; a panel's marquee taking none of the root's tiles and cut to the panel's client area; a marquee touching nothing selecting its container; a Ctrl+drag from inside a frame instance selecting the frame and its siblings; Ctrl+Shift drawing a marquee, a Ctrl+click selecting as a click does, and Shift read from the press's key flags; a drag on the background without Ctrl drawing no marquee, and a drag on an edit without Ctrl moving it. Moves the system cursor, so an interactive desktop session is required |
-| `Tests.InspectorRows` | Which editing control a row offers: the pick list `paValueList` fills, and the ellipsis `paDialog` — or `paCustomDropDown` without `paValueList` — shows |
+| `Tests.InspectorRows` | Which editing control a row offers: the pick list filled for `paValueList`, and the ellipsis shown for `paDialog` or for `paCustomDropDown` without `paValueList`. Also the font name of a form written through the `Name` row below `Font`, from the hosted editors and from type information; the IDE's font name editor offering the installed fonts and accepting a typed name, its charset editor showing and writing a charset by identifier, an enum row accepting typed text and refusing a value outside its list, and the element row of a set accepting True or False only |
 | `Tests.InspectorGrid` | The mouse wheel over the inspector grid, sent as `WM_MOUSEWHEEL` to a grid in a window shown at the bottom of the z-order without activation: the rows scrolling in either direction with the selected row kept, and an open editor staying on its row while the rows are wheeled to the end and back, outside the client area while its row is out of view and its text unapplied, until a key in it scrolls the row back into view; the editor case runs at 96 and at 144 PPI |
-| `Tests.MainMenu` | A main menu on a designed form: the verb offered by its component editor on the context menu, and an `Items` row that opens a dialog and does not expand. Then, on a shown document, a user's steps — the menu placed from the palette, the menu designer opened through the verb, the item selected by the menu designer captioned through the inspector's write bracket — after which no menu item is drawn as a tile and the band above the client area carries a painted menu bar, read from the window's own surface. Further cases type into the menu designer: two keys reach the inspector's `Caption` editor, which holds the focus, Enter writes the caption and activates the menu designer again, a key after Enter starts a fresh edit, and Escape discards it. A key on a read-only document, or on a row without free text, opens no editor and leaves the focus where it was, and the menu designer stays in front of the document window while the inspector takes a typed key. The cases opening the menu designer need the process to be allowed into the foreground, because the menu designer selects an item only once its window is activated. The editors come from the hosted menu designer package, whose texts follow the language of its resources and are not compared |
+| `Tests.MainMenu` | A main menu on a designed form: the verb offered by its component editor on the context menu, and an `Items` row that opens a dialog and does not expand. Then, on a shown document, a user's steps - the menu placed from the palette, the menu designer opened through the verb, the item selected by the menu designer captioned through the inspector's write bracket - after which no menu item is drawn as a tile and the band above the client area carries a painted menu bar, read from the window's own surface. Further cases type into the menu designer: two keys reach the inspector's `Caption` editor, which holds the focus, Enter writes the caption and activates the menu designer again, a key after Enter starts a fresh edit, and Escape discards it. A key on a read-only document, or on a list-only row supplied by a test-only editor, opens no editor and leaves the focus where it was; a key on the `Checked` row opens its drop-down holding the key. Text typed into it is discarded by Escape and written by Enter, and a choice from its list is written; each of them activates the menu designer again. The menu designer stays in front of the document window while the inspector takes a typed key. The cases opening the menu designer need the process to be allowed into the foreground, because the menu designer selects an item only once its window is activated. The editors come from the hosted menu designer package, whose texts follow the language of its resources and are not compared |
 | `Tests.DesignerDiscovery` | How a package reaches the designer from a component it holds: `FindRootDesigner` up the owner chain, the `IDesignerNotify` query, and the nil a component outside `csDesigning` produces |
 | `Tests.ComponentVerbs` | The Fields Editor verb of an ADO and a dbExpress query run as the surface menu runs it: one window opens, inside the work area of its monitor with no document window in front, over the design surface of a window filling the work area, and inside the primary work area for a window on a monitor above the primary one |
 | `Tests.IdeServices` | The `BorlandIDEServices` stub as a design package queries it during unit initialization and `Register`: the menu, action list, image list and toolbars, and the about-box calls; and the current module after a selection change and after its designer closed |
@@ -806,7 +807,7 @@ The selection is an ordered list with a **primary**, the component clicked last.
 The primary is what a resize applies to, what a
 same-size reads its extent from, and which container an align works in — an
 align measures against the selection as a whole, not against the primary.
-Every member wears the eight grab handles: black and draggable on the primary,
+Every member other than a root wears the eight grab handles: black and draggable on the primary,
 grey and inert on the rest, and an inert handle answers the hit test as
 transparent so the control under it still receives the click. Shift+click adds and
 removes, a drag with Ctrl held draws a marquee, and clicking a member of a group
@@ -844,9 +845,12 @@ re-implemented — except for icon tiles, which are painted rather than windowed
 and are therefore looked up by position, and for a disabled control, which does
 not receive the message and is resolved by geometry.
 
-Handles attach to a selection that has bounds and is not a form root: a form root
-is resized by its own window frame, a frame root has no frame of its own and gets
-handles, and a component without a window displays the tile adorner instead.
+Handles attach to a selection that has bounds. A root, form or frame, shows three
+of them: on its right edge, on its bottom edge and on its bottom-right corner.
+Its position on the design surface is presentation, so only those two edges are
+dragged, and the resize changes the root's client size and never its `Left` or
+`Top`. A form root with a sizing border is still resized by its window frame as
+well. A component without a window displays the tile adorner instead.
 `THandleSet` refuses anything that is not a control, so that policy is decided in
 one place.
 
@@ -864,9 +868,19 @@ document's host window, not the designed container the target is a child of.
 A parent that arranges its children treats an inserted window as one of them, so
 handles parented into a toolbar would be laid out as toolbar items. Bounds are
 passed in the target parent's client coordinates and mapped into the host's.
+Handles and a drag outline given in a parent outside the `Chrome` window are
+shown in that parent instead: a form root is its own host window, so its handles
+are parented to the design surface holding it. The outline of a root's resize is
+drawn in the window holding the host window, because a frame root's host is only
+a margin larger than the frame. Guide lines always use `Chrome`.
+
+A handle window keeps its bounds when its parent is rescaled for a new monitor
+DPI. It is 5×5 pixels at any PPI and is placed by the designer, which moves a
+form root's handles on every size change of the root, so a second scaling by the
+design surface would move them off the root's edge.
 
 A save does not detach the handles; `SinkChrome` moves them to the end of the
-tab list and leaves them attached. `THandleSet.Detach` runs only from `Attach`
+tab list and leaves them attached. `THandleSet.Detach` runs only from `ShowFor`
 itself, when the new target is not a control or has no parent. Re-selecting what
 is already selected re-attaches the set, which is what displays the handles when
 a document opens.
@@ -893,7 +907,14 @@ a document opens.
 | Ctrl+S | Save |
 
 The root's position on the surface is presentation, so arrows do not move it.
-Only its size is an edit, and only a frame root takes that from the keyboard.
+Only its size is an edit, and only a frame root takes that from the keyboard. A
+drag on a root's handle snaps the client size to the grid, which is drawn from
+the client origin. A shown scroll bar counts as client area, as the resize can
+hide it. No neighbour edge pulls the drag, and no guide line is shown, as a root
+has no siblings.
+
+A resize of a form root through its window frame realigns the root's children
+before the handles are placed, so the handles of an anchored control follow it.
 
 **Z-order is an edit with no property to write.** A control's z-order is its
 index among its parent's children, which is the order the form file lists them
@@ -911,7 +932,15 @@ edits a form root's own bounds; the tracker compares the real window rectangle
 and marks the document dirty only when it actually changed, and only when the
 root *is* the window. Every applied edit goes through `ApplyBounds`, or
 `MoveTile` for a component without a window, which clamps, repositions the
-handles, keeps a frame's host in step and marks the document dirty.
+handles, keeps a frame's host in step and marks the document dirty. A handle drag
+on a root goes through `ApplyRootSize`, which applies the bounds through
+`ApplyBounds`. A form applies its stored client size again whenever it is
+rescaled, so every size change of a form root recorded by the designer also
+stores the new client size in the form, such as after a handle drag, a resize
+through the window frame or an inspector edit of `Width`. Only the dimensions
+that changed are stored: a form applying its stored size sets the width before
+the height, and storing both at the width's size message would replace the
+stored height.
 
 **Drag geometry is computed once, in the selection's parent coordinates, and
 already snapped**, so the frame shows the exact rectangle the drop applies and
@@ -1748,8 +1777,9 @@ poll as fast as the message pump turns for as long as the mouse is held, so the
 beat stops instead and **the gesture arms it when it ends** — at the four points
 one does: a drag committed or cancelled, a placement finished, and the frame drag
 leaving its loop. `GestureInFlight` is the single question all of it goes
-through, and it accounts for the root's own frame drag, which is the only way a
-form root is resized and which sets no drag state of the designer's.
+through, and it accounts for a form root's own frame drag, which sets no drag
+state of the designer's. A drag on a root's grab handle sets it like any other
+resize.
 
 ## Copy, Cut and Paste (`Streaming.Clipboard`)
 
@@ -1856,11 +1886,23 @@ What may be edited is the editor's own answer: `paReadOnly` and
 `paDisplayReadOnly` are honoured, and `paReadOnly` with `paValueEditable` means a
 list or a dialog may set the value while free text may not.
 
+**A row with a drop-down list also accepts typed text**, as in the IDE's
+inspector: an editor row reporting `paValueList` without `paReadOnly` opens an
+editable drop-down, and the editor checks the typed value and refuses one
+outside its list in its own words. This covers enum, Boolean, cursor, colour and
+reference rows as well as the font name and the element rows of a set. The
+editor of a set element writes any text other than True as False, so on such a
+row the inspector accepts only True or False, case-insensitive, and refuses
+other text with a reason. A row read from type information, including an
+editor row after a failure of its editor, offers its list only, except an event
+row.
+
 **Two rows are not the editor's to answer for**, because both reach the `.pas`
-file: the name, which is a rename, and an event, which is a handler. Neither is
-refused outright — the name row goes through the rename register and the event
-row through `ensureEventHandler`, and both are refused only where there is no
-session to carry the request.
+file: the name of a component, which is a rename, and an event, which is a
+handler. Neither is refused outright - the name row goes through the rename
+register and the event row through `ensureEventHandler`, and both are refused
+only when no session is attached to carry the request. A `Name` property of an
+object that is not a component, such as a font, is an ordinary row of its type.
 
 A row with `paDialog` or `paCustomDropDown` gets an ellipsis button beside its
 text or list. The undo entry for it is made before the dialog runs and discarded
@@ -1922,9 +1964,10 @@ inspector looks that row up by name when the key arrives, opens its editor
 holding the key with the caret after it and takes the keyboard focus, so the
 keys after it arrive in the editor directly. A key that reaches the design
 window while the editor is open is typed into the editor, Backspace included,
-and the editor takes the focus back. Enter applies the text and Escape discards
-it, and either one activates the design window again, so the next key typed
-there starts the caption of the next item. Clicking elsewhere in the document
+and the editor takes the focus back. Enter applies the text, a choice from the
+list of a drop-down applies that choice, and Escape discards the text; each of
+them activates the design window again, so the next key typed there starts the
+caption of the next item. Clicking elsewhere in the document
 window applies the text like any other edit and does not activate the design
 window; a selection changed in the design window while the editor is open
 discards the text. A control character opens nothing, and so does a key on a
@@ -2400,8 +2443,9 @@ line in the messages pane establishes: a suite requesting something unanswered
 appears as a line rather than as a failure.
 
 **The standard editors are registered by this program.** A component package
-registers its own; the editors for colours, cursors, fonts, component references,
-brush and pen styles, shortcuts and modal results belong to the IDE, and outside
+registers its own; the editors for colours, cursors, fonts, font names, font
+character sets, component references, brush and pen styles, shortcuts and modal
+results belong to the IDE, and outside
 the IDE nobody performs those registrations. Without them a hosted inspector
 displays a colour as a number and an unset reference as a class name.
 `InstallStandardEditors` performs them at startup, before any package's
@@ -2468,6 +2512,21 @@ program had requested.
 The two settings are independent, which is the point of this section: the shell
 scales with the monitor, the *document* does not. A form is designed at the size
 it was authored at, whatever scale the shell is displayed at.
+
+**The hook host is a design instance for the length of a monitor change.** When
+the shell is rescaled for another monitor, the framework keeps an embedded form at
+the designer's `DesignPPI`, which is 96, and leaves its contents as they are,
+only when the form is marked as a design instance and is attached to a designer;
+any other form embedded in the rescaled window is scaled with it. Windows sends
+`WM_DPICHANGED_BEFOREPARENT` to each child window before the top-level window
+handles `WM_DPICHANGED`, and `WM_DPICHANGED_AFTERPARENT` after it. The designer
+marks the form it is attached to, a form root or a frame's host form, with
+`SetDesignInstance` on the first message and clears the mark on the second. The
+mark is never left on: on the root of a file being written, it changes which
+`Explicit*` bounds the writer stores, and the round trip is no longer
+byte-identical. While the mark is set, the designer does not treat a size
+message of a form root as an edit; the client size is compared once, when the
+mark is cleared.
 
 A form whose stored PPI is not 96 is rescaled as it loads, and that is not saved
 back; the designer logs a `[warn]` line for that case rather than silently
@@ -2554,6 +2613,8 @@ ordering.
 | `pica_components.dfm` | Two classes out of a runtime package beside a built-in button, with an event assignment and properties the package declares. Run both ways: with the package it streams and round-trips, without it the two blocks are unknown classes kept verbatim, and the button keeps the tab slot the stand-ins hold for it |
 | `teechart_form.dfm` | A class out of a *design* package — one that arrives with a dependency chain, registers editors it cannot install here, and ships real icons — beside a built-in button. Run both ways in the same manner |
 | `explicit_bounds.dfm` | Explicit bounds on a panel aligned to the top, on a client-aligned panel, on a memo anchored to the bottom of that panel, and on a block of an unknown class beside the memo, kept verbatim |
+| `borderless_form.dfm` | A form root with `BorderStyle = bsNone`, stored at `Left` 120 and `Top` 80, holding a group box with an edit inside; `Tests.RootHandles` resizes it through its grab handles |
+| `frame_scrolled.dfm` | A frame root with `AutoScroll = True` holding a panel wider than the frame, so the frame shows a horizontal scroll bar; classified from its companion `frame_scrolled.pas`. `Tests.RootHandles` drags it wide enough to hide the bar |
 
 Two files sit in the same directory with no expectation, because the matrix knows
 only the fixtures listed above. `blank_form.dfm` is the empty canvas the manual
@@ -2698,7 +2759,19 @@ stage is exercised deliberately.
   PPI, while a chrome window is created at 96, so bounds set before the first
   parenting end up scaled by the monitor's factor. Handles, frame strips, guide
   lines and the tile layer therefore get their parent first and their bounds
-  afterwards.
+  afterwards. A grab handle is exempt: it takes no part in any rescale.
+- **A cast to `TCustomForm` does not reach the form's `ClientWidth` and
+  `ClientHeight`.** The form redeclares both with setters that also store the
+  client size, but not publicly, so from another unit the cast compiles against
+  the `TControl` properties. A later rescale of a design-mode form then applies
+  the stored size again and undoes the change. The designer reaches the form's
+  setters through a class derived in its own unit.
+- **A design-mode form embedded in a window is rescaled with that window.** Only
+  a form marked as a design instance and attached to a designer is kept at the
+  designer's design PPI. Without the mark, a monitor change of the shell
+  rescales the document and marks it modified. The mark cannot stay on, because
+  it changes the `Explicit*` bounds written for the root, so the designer sets it
+  only between the two child-window messages sent around a monitor DPI change.
 - **`EClassNotFound` under the IDE debugger is the placeholder mechanism working,
   not a failure.** An unknown class is how the reader reports one, and it is
   caught and answered with `Handled := True`; the debugger reports every raised

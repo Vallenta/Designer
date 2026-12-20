@@ -31,8 +31,9 @@ uses
   Vallenta.FormEditor.Core.Log;
 
 type
-  // Presentation kind of a grid row. A prkName row is written through
-  // IComponentRename instead of the property itself, on both row paths.
+  // Presentation kind of a grid row. A prkName row, the Name property of a
+  // component, is written through IComponentRename instead of the property
+  // itself, on both row paths.
   TPropertyRowKind = (prkReadOnly, prkText, prkInteger, prkFloat, prkChar,
     prkEnum, prkSet, prkSetElement, prkColor, prkComponentRef, prkSubObject,
     prkEvent, prkName);
@@ -108,8 +109,9 @@ type
     // Value read straight through RTTI, bypassing the display path;
     // '(no type information)' or '(not read)' where it cannot be read.
     function RawValueText: string;
-    // True when typed text is accepted besides the pick list; event rows only.
-    function AllowsFreeText: Boolean;
+    // True when typed text is accepted besides the pick list: an event row,
+    // and an editor row whose editor reports paValueList without paReadOnly.
+    function AllowsFreeText: Boolean; virtual;
     // True when a code editor is attached, read through CouplingQuery; False
     // when no query is assigned.
     function Coupled: Boolean;
@@ -266,6 +268,7 @@ type
     function ValueText: string; override;
     function CanEdit: Boolean; override;
     function PickList: TArray<string>; override;
+    function AllowsFreeText: Boolean; override;
     function SetValueText(const Text: string): Boolean; override;
     function HasDialog: Boolean; override;
     function EditValue: Boolean; override;
@@ -1008,15 +1011,15 @@ begin
   Result := FVisible[Index];
 end;
 
-function KindOf(PropInfo: PPropInfo; const PropName: string;
-  out SubObject: Boolean): TPropertyRowKind;
+function KindOf(Instance: TPersistent; PropInfo: PPropInfo;
+  const PropName: string; out SubObject: Boolean): TPropertyRowKind;
 var
   PropType: PTypeInfo;
   ClassType: TClass;
 begin
   SubObject := False;
   PropType := PropInfo^.PropType^;
-  if SameText(PropName, 'Name') then
+  if (Instance is TComponent) and SameText(PropName, 'Name') then
     Exit(prkName);
   case PropType^.Kind of
     tkString, tkLString, tkUString, tkWString:
@@ -1083,7 +1086,7 @@ begin
   // Without both a PropInfo and an instance there is no RTTI path to degrade
   // to, and the RTTI calls would read through a nil instance.
   if (Info <> nil) and (AInstance <> nil) then
-    Kind := KindOf(Info, PropName, IsSubObject)
+    Kind := KindOf(AInstance, Info, PropName, IsSubObject)
   else
   begin
     Info := nil;
@@ -1183,6 +1186,12 @@ begin
     Exit(inherited SetValueText(Text));
   if not CanEdit then
     Exit(False);
+  if EditorIsSetElement(FProp) and not SameText(Text, 'True') and
+    not SameText(Text, 'False') then
+  begin
+    FLastError := Format('"%s" is not True or False', [Text]);
+    Exit(False);
+  end;
   Result := EditorSetValue(FProp, Text, FLastError);
 end;
 
@@ -1224,6 +1233,13 @@ begin
     Degrade;
     Result := inherited PickList;
   end;
+end;
+
+function TEditorRow.AllowsFreeText: Boolean;
+begin
+  if FDegraded or (Kind in [prkEvent, prkName]) then
+    Exit(inherited AllowsFreeText);
+  Result := (paValueList in FAttributes) and not (paReadOnly in FAttributes);
 end;
 
 function SubObjectOf(ARow: TPropertyRow): TPersistent;
@@ -1350,7 +1366,7 @@ begin
       IsMethod := PropInfo^.PropType^.Kind = tkMethod;
       if IsMethod <> Events then
         Continue;
-      Kind := KindOf(PropInfo, string(PropInfo^.Name), IsSubObject);
+      Kind := KindOf(Instance, PropInfo, string(PropInfo^.Name), IsSubObject);
       Row := TPropertyRow.Create(Instance, PropInfo, string(PropInfo^.Name),
         Kind, Level);
       Adopt(Row);

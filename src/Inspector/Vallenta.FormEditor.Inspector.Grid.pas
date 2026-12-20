@@ -187,10 +187,10 @@ type
     // change, marking a property editor whose dialog cannot open in this
     // process. Empty otherwise; cleared at the start of every dialog run.
     property SilentEditName: string read FSilentEditName;
-    // Raised when an editor opened by BeginTypedEdit is closed with Enter or
-    // Escape, after the value was applied or discarded; the handler places the
-    // focus, and without one the grid takes it. A typed edit ended any other
-    // way raises nothing.
+    // Raised when an editor opened by BeginTypedEdit is closed with Enter,
+    // Escape or a choice from its list, after the value was applied or
+    // discarded; the handler places the focus, and without one the grid takes
+    // it. A typed edit ended any other way raises nothing.
     property OnTypedEditEnded: TNotifyEvent read FOnTypedEditEnded
       write FOnTypedEditEnded;
   end;
@@ -986,9 +986,14 @@ begin
 end;
 
 procedure TPropertyGrid.ComboSelected(Sender: TObject);
+var
+  Typed: Boolean;
 begin
+  Typed := FTypedEdit;
   ApplyEditor;
-  if CanFocus then
+  if Typed then
+    EndTypedEdit
+  else if CanFocus then
     SetFocus;
 end;
 

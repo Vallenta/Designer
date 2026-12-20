@@ -257,6 +257,11 @@ function EditorChildren(const AProp: IProperty;
 // Type info behind a property row; nil when the editor reports no property
 // type. False when the editor raised.
 function EditorPropType(const AProp: IProperty; out ATypeInfo: PTypeInfo): Boolean;
+// True when AProp is a TSetElementProperty, the row of one element below a
+// set. Its write includes the element for True and excludes it for any other
+// text. False for nil and for an element editor of a package not derived from
+// TSetElementProperty.
+function EditorIsSetElement(const AProp: IProperty): Boolean;
 
 // Writes AValue through the editor. False when the write raised, and
 // AMessage then holds the exception message.
@@ -315,6 +320,8 @@ begin
   RegisterPropertyEditor(TypeInfo(TColor), nil, '', TColorProperty);
   RegisterPropertyEditor(TypeInfo(TCursor), nil, '', TCursorProperty);
   RegisterPropertyEditor(TypeInfo(TFont), nil, '', TFontProperty);
+  RegisterPropertyEditor(TypeInfo(TFontName), nil, '', TFontNameProperty);
+  RegisterPropertyEditor(TypeInfo(TFontCharset), nil, '', TFontCharsetProperty);
   RegisterPropertyEditor(TypeInfo(TBrushStyle), nil, '', TBrushStyleProperty);
   RegisterPropertyEditor(TypeInfo(TPenStyle), nil, '', TPenStyleProperty);
   RegisterPropertyEditor(TypeInfo(TModalResult), nil, '', TModalResultProperty);
@@ -440,6 +447,11 @@ begin
     on Exception do
       Result := False;
   end;
+end;
+
+function EditorIsSetElement(const AProp: IProperty): Boolean;
+begin
+  Result := AProp is TSetElementProperty;
 end;
 
 function EditorSetValue(const AProp: IProperty; const AValue: string;

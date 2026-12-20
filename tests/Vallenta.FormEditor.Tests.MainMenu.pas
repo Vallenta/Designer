@@ -57,6 +57,19 @@ type
     // editor and leaves the focus where it was.
     [Test]
     procedure AKeyOnAListOnlyRowOpensNoEditor;
+    // A key handed over on the Checked row opens its drop-down holding the
+    // key. Escape discards True typed into it and returns the focus to the
+    // menu designer.
+    [Test]
+    procedure AKeyOnTheCheckedRowOpensItsDropDown;
+    // Enter writes True typed into the drop-down of the Checked row and
+    // returns the focus to the menu designer.
+    [Test]
+    procedure EnterWritesTheTypedValueOfTheCheckedRow;
+    // A choice from the list of the Checked row, in a drop-down opened by a
+    // typed key, is written and returns the focus to the menu designer.
+    [Test]
+    procedure AChoiceFromTheCheckedListReturnsToTheMenuDesigner;
     // The menu designer stays in front of the document window while the
     // inspector's editor takes the typed keys.
     [Test]
@@ -76,6 +89,8 @@ uses
   Vcl.Graphics,
   Vcl.StdCtrls,
   Vcl.Menus,
+  DesignIntf,
+  DesignEditors,
   Vallenta.FormEditor.Core.Log,
   Vallenta.FormEditor.Streaming.RootClassifier,
   Vallenta.FormEditor.Streaming.Loader,
@@ -170,6 +185,50 @@ type
     property Document: TDesignDocument read FDocument;
     property Designer: TFormDesigner read FDesigner;
   end;
+
+  // Value type of TListOnlyHolder.Choice, edited by TListOnlyProperty.
+  TListOnlyChoice = type Integer;
+
+  // Editor reporting paValueList with paReadOnly and paValueEditable: a value
+  // is chosen from its list, and typed text is refused. No standard VCL
+  // editor reports this combination.
+  TListOnlyProperty = class(TIntegerProperty)
+  public
+    function GetAttributes: TPropertyAttributes; override;
+    procedure GetValues(Proc: TGetStrProc); override;
+  end;
+
+  // Component publishing one property edited through TListOnlyProperty.
+  TListOnlyHolder = class(TComponent)
+  private
+    FChoice: TListOnlyChoice;
+  published
+    property Choice: TListOnlyChoice read FChoice write FChoice;
+  end;
+
+var
+  ListOnlyEditorRegistered: Boolean = False;
+
+function TListOnlyProperty.GetAttributes: TPropertyAttributes;
+begin
+  Result := [paValueList, paReadOnly, paValueEditable];
+end;
+
+procedure TListOnlyProperty.GetValues(Proc: TGetStrProc);
+begin
+  Proc('1');
+  Proc('2');
+end;
+
+// Registers TListOnlyProperty once per process.
+procedure RegisterListOnlyEditor;
+begin
+  if ListOnlyEditorRegistered then
+    Exit;
+  ListOnlyEditorRegistered := True;
+  RegisterPropertyEditor(TypeInfo(TListOnlyChoice), TListOnlyHolder, 'Choice',
+    TListOnlyProperty);
+end;
 
 procedure TMenuSession.Build;
 var
@@ -284,6 +343,17 @@ begin
   for I := 0 to AGrid.ControlCount - 1 do
     if (AGrid.Controls[I] is TEdit) and AGrid.Controls[I].Visible then
       Exit(TEdit(AGrid.Controls[I]));
+  Result := nil;
+end;
+
+// The drop-down shown by AGrid over its value column; nil while none is open.
+function OpenComboOf(AGrid: TPropertyGrid): TComboBox;
+var
+  I: Integer;
+begin
+  for I := 0 to AGrid.ControlCount - 1 do
+    if (AGrid.Controls[I] is TComboBox) and AGrid.Controls[I].Visible then
+      Exit(TComboBox(AGrid.Controls[I]));
   Result := nil;
 end;
 
@@ -780,25 +850,182 @@ begin
   end;
 end;
 
+// The row is supplied by TListOnlyProperty: every standard editor that offers
+// a list without paReadOnly takes typed text, as in the IDE.
 procedure TMainMenuTests.AKeyOnAListOnlyRowOpensNoEditor;
 var
   Session: TShownMenuDocument;
   Grid: TPropertyGrid;
+  Holder: TListOnlyHolder;
   Focused: HWND;
 begin
   Session := TShownMenuDocument.Create;
   try
+    RegisterListOnlyEditor;
     Grid := PropertyGridOf(Session.AttachInspector);
     Session.OpenMenuDesigner;
-    Assert.IsTrue(Grid.SelectRowNamed('Checked'),
-      'the menu item shows no Checked row');
+    Holder := TListOnlyHolder.Create(Session.Document.Root);
+    TComponentAccess(Holder).SetDesigning(True);
+    Holder.Name := 'ListOnlyHolder1';
+    Session.Designer.SelectComponent(Holder);
+    Settle;
+    Assert.IsTrue(Grid.SelectRowNamed('Choice'),
+      'the list-only holder shows no Choice row');
     Focused := GetFocus;
     Session.Designer.HostDesigner.ModalEdit('x', nil);
     Settle;
     Assert.IsNull(OpenEditorOf(Grid),
       'a list-only row opened a text editor for a typed key');
+    Assert.IsNull(OpenComboOf(Grid),
+      'a list-only row opened its drop-down for a typed key');
     Assert.IsTrue(GetFocus = Focused,
       'a refused key moved the keyboard focus');
+  finally
+    Session.Free;
+  end;
+end;
+
+// The menu item selected in the menu designer, asserted to be unchecked as a
+// new item is.
+function UncheckedItemOf(ASession: TShownMenuDocument): TMenuItem;
+var
+  Selected: TArray<TPersistent>;
+begin
+  Selected := ASession.Designer.SelectedPersistents;
+  Assert.IsTrue((Length(Selected) = 1) and (Selected[0] is TMenuItem),
+    'premise: the menu designer selected one menu item');
+  Result := TMenuItem(Selected[0]);
+  Assert.IsFalse(Result.Checked, 'premise: the selected menu item is unchecked');
+end;
+
+// Hands AKey to the Checked row with AWindow as the window to return to, as
+// the menu designer does for a typed key, and returns the drop-down opened by
+// the row after asserting its text and focus.
+function OpenCheckedDropDown(ASession: TShownMenuDocument; AGrid: TPropertyGrid;
+  AWindow: TCustomForm; AKey: Char): TComboBox;
+var
+  Return: IActivatable;
+begin
+  Assert.IsTrue(Supports(AWindow, IActivatable, Return),
+    'premise: the menu designer window is no IActivatable');
+  Assert.IsTrue(AGrid.SelectRowNamed('Checked'),
+    'the menu item shows no Checked row');
+  ASession.Designer.HostDesigner.ModalEdit(AKey, Return);
+  Settle;
+  Result := OpenComboOf(AGrid);
+  Assert.IsNotNull(Result,
+    'the Checked row opened no drop-down for a typed key; ' +
+    ASession.ActivationState);
+  Assert.AreEqual(string(AKey), Result.Text,
+    'the drop-down of the Checked row does not hold the typed key');
+  Assert.IsTrue((GetFocus = Result.Handle) or IsChild(Result.Handle, GetFocus),
+    'the drop-down of the Checked row does not hold the keyboard focus; ' +
+    ASession.ActivationState);
+end;
+
+// Posts the characters of AText to the window holding the keyboard focus.
+procedure TypeIntoFocus(const AText: string);
+var
+  Key: Char;
+begin
+  for Key in AText do
+    PostMessage(GetFocus, WM_CHAR, Ord(Key), 0);
+  Settle;
+end;
+
+// GitHub issue #27: the enum editor of a Boolean offers a list without
+// paReadOnly, so its row takes typed text as the IDE's inspector does.
+procedure TMainMenuTests.AKeyOnTheCheckedRowOpensItsDropDown;
+var
+  Session: TShownMenuDocument;
+  Grid: TPropertyGrid;
+  Window: TCustomForm;
+  Item: TMenuItem;
+  Combo: TComboBox;
+begin
+  Session := TShownMenuDocument.Create;
+  try
+    Grid := PropertyGridOf(Session.AttachInspector);
+    Session.OpenMenuDesigner;
+    Window := Session.MenuDesignerWindow;
+    Item := UncheckedItemOf(Session);
+    Combo := OpenCheckedDropDown(Session, Grid, Window, 'T');
+    TypeIntoFocus('rue');
+    Assert.AreEqual('True', Combo.Text,
+      'the drop-down of the Checked row does not hold the typed text');
+    PostMessage(GetFocus, WM_KEYDOWN, VK_ESCAPE, 0);
+    Settle;
+    Assert.IsNull(OpenComboOf(Grid), 'Escape left the drop-down open');
+    Assert.IsFalse(Item.Checked, 'Escape wrote the typed True to Checked');
+    Assert.IsTrue(GetActiveWindow = Window.Handle,
+      'the focus did not return to the menu designer after Escape; ' +
+      Session.ActivationState);
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TMainMenuTests.EnterWritesTheTypedValueOfTheCheckedRow;
+var
+  Session: TShownMenuDocument;
+  Grid: TPropertyGrid;
+  Window: TCustomForm;
+  Item: TMenuItem;
+  Combo: TComboBox;
+begin
+  Session := TShownMenuDocument.Create;
+  try
+    Grid := PropertyGridOf(Session.AttachInspector);
+    Session.OpenMenuDesigner;
+    Window := Session.MenuDesignerWindow;
+    Item := UncheckedItemOf(Session);
+    Combo := OpenCheckedDropDown(Session, Grid, Window, 'T');
+    TypeIntoFocus('rue');
+    Assert.AreEqual('True', Combo.Text,
+      'the drop-down of the Checked row does not hold the typed text');
+    PostMessage(GetFocus, WM_KEYDOWN, VK_RETURN, 0);
+    Settle;
+    Assert.IsNull(OpenComboOf(Grid), 'Enter left the drop-down open');
+    Assert.IsTrue(Item.Checked, 'Enter did not write the typed True to Checked');
+    Assert.IsTrue(GetActiveWindow = Window.Handle,
+      'the focus did not return to the menu designer after Enter; ' +
+      Session.ActivationState);
+  finally
+    Session.Free;
+  end;
+end;
+
+// The Down key in the closed drop-down selects the entry after False and raises
+// OnSelect, as a click on the opened list does. False is selected through
+// CB_SETCURSEL, since assigning ItemIndex its current value keeps the typed text.
+procedure TMainMenuTests.AChoiceFromTheCheckedListReturnsToTheMenuDesigner;
+var
+  Session: TShownMenuDocument;
+  Grid: TPropertyGrid;
+  Window: TCustomForm;
+  Item: TMenuItem;
+  Combo: TComboBox;
+begin
+  Session := TShownMenuDocument.Create;
+  try
+    Grid := PropertyGridOf(Session.AttachInspector);
+    Session.OpenMenuDesigner;
+    Window := Session.MenuDesignerWindow;
+    Item := UncheckedItemOf(Session);
+    Combo := OpenCheckedDropDown(Session, Grid, Window, 'x');
+    SendMessage(Combo.Handle, CB_SETCURSEL, Combo.Items.IndexOf('False'), 0);
+    Assert.AreEqual('False', Combo.Text,
+      'premise: False is selected in the list of the Checked row');
+    PostMessage(GetFocus, WM_KEYDOWN, VK_DOWN, 0);
+    Settle;
+    Assert.IsNull(OpenComboOf(Grid),
+      'the choice from the list left the drop-down open');
+    Assert.AreEqual('True', Combo.Text,
+      'premise: Down selected True in the list of the Checked row');
+    Assert.IsTrue(Item.Checked, 'the choice True from the list was not written');
+    Assert.IsTrue(GetActiveWindow = Window.Handle,
+      'the focus did not return to the menu designer after a choice from ' +
+      'the list; ' + Session.ActivationState);
   finally
     Session.Free;
   end;

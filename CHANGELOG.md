@@ -4,9 +4,17 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 
 ## [0.8.5] - 2026-11-16
 
+### Added
+- **Design surface, form and frame size** - a selected form or frame shows grab handles on its right and bottom edges, and dragging one resizes it, such as a form without a sizing border.
+
+### Changed
+- **Object inspector, typing a value** - a field of the object inspector with a drop-down list also accepts a value typed into it, such as `alClient` in the Align field.
+- **Object inspector, font character set** - the Charset field below Font in the object inspector shows the character set by its name, such as `EASTEUROPE_CHARSET`.
+
 ### Fixed
 - **Component editors, editor windows** - a window opened by a component editor appears over the design surface, such as the Fields Editor of a `TADOQuery`.
 - **Design packages, selection changes** - a selection change on the design surface raises no error in a design package that reads the current module, such as SecureBridge.
+- **Object inspector, font name** - the Name field below Font in the object inspector lists the installed fonts in its drop-down list and accepts a typed font name, such as `Courier New`.
 
 
 ## [0.8.4] - 2026-11-01
