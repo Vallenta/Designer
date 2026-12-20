@@ -30,7 +30,13 @@ uses
 
 type
   // Draw grid over a TPropertyModel with overlay editors on the value column.
+  // A double-click on a value cell activates an event row, runs the dialog of
+  // a row with a ... button, and writes the next choice of any other row with
+  // a drop-down (TPropertyRow.NextChoice).
   TPropertyGrid = class(TDrawGrid)
+  private const
+    // Posted to run the dialog of FDialogRow.
+    WM_RUNROWDIALOG = WM_APP + $100;
   private
     FModel: TPropertyModel;
     FEdit: TEdit;
@@ -56,15 +62,26 @@ type
     FPressAt: Cardinal;
     FPressSpot: TPoint;
     FArmedRow: Integer;
+    // Cell of the last press on the grid itself; -1, -1 outside the cells.
+    FPressCell: TGridCoord;
+    // Row whose dialog a posted WM_RUNROWDIALOG runs; nil when none is
+    // pending. HideEditors clears it.
+    FDialogRow: TPropertyRow;
     procedure ModalSeen(Sender: TObject);
     procedure HideEditors;
     procedure ShowEditorFor(Row: TPropertyRow);
     procedure AskForMethods(Row: TPropertyRow);
     procedure MethodsArrived(ARequest: Integer; const AMethods: TArray<string>);
     procedure ActivateRow(Row: TPropertyRow);
-    procedure ActivateValueCell;
+    // Runs the double-click action on the value cell of FEditingRow. With
+    // APostDialog a dialog runs from a posted WM_RUNROWDIALOG; True when one
+    // was posted.
+    function ActivateValueCell(APostDialog: Boolean): Boolean;
+    procedure SelectNextChoice(Row: TPropertyRow);
+    procedure OpenRowDialog(Row: TPropertyRow);
     function EditorHoldsNewText: Boolean;
-    procedure ComboDoubleClicked(Sender: TObject);
+    procedure EditorDoubleClicked(Sender: TObject);
+    procedure DiscardNextPress;
     procedure NotePress;
     function PressPairs: Boolean;
     procedure ApplyEditor;
@@ -104,9 +121,12 @@ type
     // opens the overlay editor over a value cell lands on the grid and the
     // press after it on the editor, and a pair is only ever reported for two
     // presses on the same window. Every other double-click over the editor is
-    // Windows' own and arrives as the editor's OnDblClick.
+    // Windows' own and arrives as the editor's OnDblClick. A second press that
+    // completed a double-click hiding the editor does not reach the editor,
+    // and a press on the ... button is left to the button.
     procedure WMParentNotify(var Message: TWMParentNotify);
       message WM_PARENTNOTIFY;
+    procedure WMRunRowDialog(var Message: TMessage); message WM_RUNROWDIALOG;
     procedure DrawCell(ACol, ARow: Integer; ARect: TRect;
       AState: TGridDrawState); override;
     // Reapplies the control font to the canvas before the inherited paint.
@@ -157,8 +177,8 @@ type
     property InvalidName: string read FInvalidName;
     // Reason the last edit was refused; empty when the row reported none.
     property InvalidMessage: string read FInvalidMessage;
-    // True suppresses the overlay editors. Rows still select, expand and run
-    // their double-click action.
+    // True suppresses the overlay editors. Rows still select and expand, and a
+    // double-click still activates an event row.
     property ReadOnly: Boolean read FReadOnly write FReadOnly;
     // Raised before a write, a dialog run or a double-click action; the last
     // point at which the pre-edit state can be recorded for undo. Exactly one
@@ -217,6 +237,57 @@ const
   // color itself.
   SelectedTint = 0.1;
 
+type
+  // Drop-down of the overlay editor. A left-button press arriving while
+  // DiscardPress is set reaches neither the combo box nor its edit control,
+  // and clears DiscardPress. The grid clears it before showing the drop-down.
+  TOverlayCombo = class(TComboBox)
+  private
+    FDiscardPress: Boolean;
+  protected
+    procedure WndProc(var Message: TMessage); override;
+    procedure EditWndProc(var Message: TMessage); override;
+  public
+    property DiscardPress: Boolean read FDiscardPress write FDiscardPress;
+  end;
+
+  // Edit box of the overlay editor, discarding a press as TOverlayCombo does.
+  TOverlayEdit = class(TEdit)
+  private
+    FDiscardPress: Boolean;
+  protected
+    procedure WndProc(var Message: TMessage); override;
+  public
+    property DiscardPress: Boolean read FDiscardPress write FDiscardPress;
+  end;
+
+// True for a left-button press arriving while ADiscard is set; clears ADiscard.
+function DiscardsPress(var ADiscard: Boolean; const Message: TMessage): Boolean;
+begin
+  Result := ADiscard and
+    ((Message.Msg = WM_LBUTTONDOWN) or (Message.Msg = WM_LBUTTONDBLCLK));
+  if Result then
+    ADiscard := False;
+end;
+
+procedure TOverlayCombo.WndProc(var Message: TMessage);
+begin
+  if not DiscardsPress(FDiscardPress, Message) then
+    inherited WndProc(Message);
+end;
+
+procedure TOverlayCombo.EditWndProc(var Message: TMessage);
+begin
+  if not DiscardsPress(FDiscardPress, Message) then
+    inherited EditWndProc(Message);
+end;
+
+procedure TOverlayEdit.WndProc(var Message: TMessage);
+begin
+  if not DiscardsPress(FDiscardPress, Message) then
+    inherited WndProc(Message);
+end;
+
 constructor TPropertyGrid.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
@@ -233,21 +304,22 @@ begin
   // drag on the design surface invalidates the grid on each geometry change.
   DoubleBuffered := True;
 
-  FEdit := TEdit.Create(Self);
+  FEdit := TOverlayEdit.Create(Self);
   FEdit.Parent := Self;
   FEdit.Visible := False;
   FEdit.BorderStyle := bsNone;
   FEdit.OnKeyDown := EditKeyDown;
   FEdit.OnExit := EditorExit;
+  FEdit.OnDblClick := EditorDoubleClicked;
 
-  FCombo := TComboBox.Create(Self);
+  FCombo := TOverlayCombo.Create(Self);
   FCombo.Parent := Self;
   FCombo.Visible := False;
   FCombo.Style := csDropDownList;
   FCombo.OnKeyDown := EditKeyDown;
   FCombo.OnExit := EditorExit;
   FCombo.OnSelect := ComboSelected;
-  FCombo.OnDblClick := ComboDoubleClicked;
+  FCombo.OnDblClick := EditorDoubleClicked;
   FCombo.OnDropDown := ComboDropDown;
 
   FEllipsis := TButton.Create(Self);
@@ -257,6 +329,8 @@ begin
   FEllipsis.TabStop := False;
   FEllipsis.OnClick := EllipsisClicked;
   FArmedRow := -1;
+  FPressCell.X := -1;
+  FPressCell.Y := -1;
 end;
 
 procedure TPropertyGrid.ShowModel(AModel: TPropertyModel);
@@ -400,6 +474,7 @@ end;
 procedure TPropertyGrid.WMParentNotify(var Message: TWMParentNotify);
 var
   Armed: Integer;
+  Posted: Boolean;
 begin
   inherited;
   if Message.Event <> WM_LBUTTONDOWN then
@@ -409,23 +484,62 @@ begin
   // press that did not pair, both find the grid disarmed.
   Armed := FArmedRow;
   FArmedRow := -1;
+  // A press on the ... button is a click of the button, which runs the dialog
+  // on its own.
   if (Armed <> Row) or (FEditingRow = nil) or
-     (FEditingRow.Kind <> prkEvent) then
+     (FEllipsis.Visible and
+      FEllipsis.BoundsRect.Contains(Point(Message.XPos, Message.YPos))) or
+     not PressPairs then
     Exit;
-  if PressPairs then
-    ActivateValueCell;
+  // Set before the action, which may run a nested message loop: the notified
+  // press would focus an editor hidden by the action, or open the list of a
+  // hidden combo box. A dialog is posted, so that its modal loop runs after
+  // the press.
+  DiscardNextPress;
+  Posted := False;
+  try
+    Posted := ActivateValueCell(True);
+  finally
+    // With a dialog posted the editors are still shown when the press arrives,
+    // so their flags stay set for it.
+    if not Posted then
+    begin
+      if FCombo.Visible then
+        TOverlayCombo(FCombo).DiscardPress := False;
+      if FEdit.Visible then
+        TOverlayEdit(FEdit).DiscardPress := False;
+    end;
+  end;
 end;
 
-procedure TPropertyGrid.ComboDoubleClicked(Sender: TObject);
+procedure TPropertyGrid.WMRunRowDialog(var Message: TMessage);
+var
+  Target: TPropertyRow;
+begin
+  Target := FDialogRow;
+  FDialogRow := nil;
+  if Target <> nil then
+    OpenRowDialog(Target);
+end;
+
+procedure TPropertyGrid.DiscardNextPress;
+begin
+  TOverlayCombo(FCombo).DiscardPress := True;
+  TOverlayEdit(FEdit).DiscardPress := True;
+end;
+
+procedure TPropertyGrid.EditorDoubleClicked(Sender: TObject);
 begin
   FArmedRow := -1;
-  if (FEditingRow <> nil) and (FEditingRow.Kind = prkEvent) then
-    ActivateValueCell;
+  if FEditingRow <> nil then
+    ActivateValueCell(False);
 end;
 
 procedure TPropertyGrid.MouseDown(Button: TMouseButton; Shift: TShiftState;
   X, Y: Integer);
 begin
+  // Read by DblClick, which the inherited MouseDown calls for a double-click.
+  FPressCell := MouseCoord(X, Y);
   inherited MouseDown(Button, Shift, X, Y);
   if Button = mbLeft then
     NotePress;
@@ -485,6 +599,7 @@ begin
   FEditingRow := nil;
   FArmedRow := -1;
   FMethodsRow := nil;
+  FDialogRow := nil;
   FEdit.Visible := False;
   FCombo.Visible := False;
   FEllipsis.Visible := False;
@@ -618,20 +733,25 @@ begin
     FCombo.ItemIndex := FCombo.Items.IndexOf(Row.ValueText);
     if Row.AllowsFreeText then
       FCombo.Text := Row.ValueText;
+    TOverlayCombo(FCombo).DiscardPress := False;
     FCombo.Visible := True;
     PlaceEditors;
     // Arms the press that is opening this editor, and only it: the press after
-    // it is the second half of a double-click on the value cell.
-    if Row.Kind = prkEvent then
-      FArmedRow := Self.Row;
+    // it may complete a double-click on the value cell.
+    FArmedRow := Self.Row;
     FCombo.SetFocus;
     AskForMethods(Row);
   end
   else
   begin
     FEdit.Text := Row.ValueText;
+    TOverlayEdit(FEdit).DiscardPress := False;
     FEdit.Visible := True;
     PlaceEditors;
+    // Armed only for a row with a dialog: in the edit box of any other row a
+    // double-click selects text, as its row offers no choices to step through.
+    if Row.HasDialog then
+      FArmedRow := Self.Row;
     FEdit.SetFocus;
     FEdit.SelectAll;
   end;
@@ -705,9 +825,18 @@ begin
 end;
 
 procedure TPropertyGrid.DblClick;
+var
+  Target: TPropertyRow;
 begin
   inherited DblClick;
-  ActivateRow(RowAt(Row));
+  Target := RowAt(Row);
+  // Both presses reach the grid when no editor lies over the value text, as
+  // for a row with a ... button alone.
+  if (Target <> nil) and (Target.Kind <> prkEvent) and Target.HasDialog and
+     not FReadOnly and (FPressCell.X = 1) and (FPressCell.Y = Row) then
+    OpenRowDialog(Target)
+  else
+    ActivateRow(Target);
 end;
 
 function TPropertyGrid.EditorHoldsNewText: Boolean;
@@ -715,26 +844,65 @@ begin
   Result := False;
   if FEditingRow = nil then
     Exit;
+  // A list-only drop-down writes each selection at once, and its text is empty
+  // for a value missing from its list.
   if FCombo.Visible then
-    Result := FCombo.Text <> FEditingRow.ValueText
+    Result := (FCombo.Style = csDropDown) and
+      (FCombo.Text <> FEditingRow.ValueText)
   else if FEdit.Visible then
     Result := FEdit.Text <> FEditingRow.ValueText;
 end;
 
-procedure TPropertyGrid.ActivateValueCell;
+function TPropertyGrid.ActivateValueCell(APostDialog: Boolean): Boolean;
 var
   Target: TPropertyRow;
 begin
+  Result := False;
   Target := FEditingRow;
-  // A handler name typed into the editor and not yet entered is written
-  // rather than discarded: the write wires the event and requests the
-  // handler, so activating the row on top of it would add nothing.
-  if EditorHoldsNewText then
+  if Target.Kind = prkEvent then
   begin
-    ApplyEditor;
+    // A handler name typed and not yet entered is written rather than
+    // discarded. The write wires the event and requests the handler.
+    if EditorHoldsNewText then
+      ApplyEditor
+    else
+      ActivateRow(Target);
+  end
+  // A double-click in typed text selects a word of it and writes nothing.
+  else if EditorHoldsNewText then
+    Exit
+  else if not Target.HasDialog then
+    SelectNextChoice(Target)
+  else if APostDialog then
+  begin
+    FDialogRow := Target;
+    Result := PostMessage(Handle, WM_RUNROWDIALOG, 0, 0);
+    if not Result then
+      FDialogRow := nil;
+  end
+  else
+    OpenRowDialog(Target);
+end;
+
+procedure TPropertyGrid.OpenRowDialog(Row: TPropertyRow);
+begin
+  RunRowDialog(Row);
+  if CanFocus then
+    SetFocus;
+end;
+
+procedure TPropertyGrid.SelectNextChoice(Row: TPropertyRow);
+var
+  Next: string;
+begin
+  if not Row.CanEdit or not Row.NextChoice(Next) or (Next = Row.ValueText) then
     Exit;
-  end;
-  ActivateRow(Target);
+  // Cleared before the write, as in ApplyEditor: a focus change during the
+  // write reaches ApplyEditor, which would write the editor's old text back.
+  FEditingRow := nil;
+  ApplyRowValue(Row, Next);
+  if CanFocus then
+    SetFocus;
 end;
 
 procedure TPropertyGrid.ReportEditFailure(Row: TPropertyRow;
@@ -837,9 +1005,7 @@ end;
 
 procedure TPropertyGrid.EllipsisClicked(Sender: TObject);
 begin
-  RunRowDialog(FEditingRow);
-  if CanFocus then
-    SetFocus;
+  OpenRowDialog(FEditingRow);
 end;
 
 procedure TPropertyGrid.ApplyEditor;

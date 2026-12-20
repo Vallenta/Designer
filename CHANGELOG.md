@@ -6,6 +6,9 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 
 ### Added
 - **Design surface, form and frame size** - a selected form or frame shows grab handles on its right and bottom edges, and dragging one resizes it, such as a form without a sizing border.
+- **Object inspector, several selected components** - with several components selected, the object inspector shows the fields below a field such as Anchors, and a value set in one of them applies to every selected component.
+- **Object inspector, double-click on a value** - on the Properties tab, double-clicking the value of a field with a drop-down list and no `...` button selects its next value in the order used by the Delphi IDE, such as `True` after `False`.
+- **Object inspector, double-click on a field with a dialog** - on the Properties tab, double-clicking the value of a field with a `...` button opens the dialog of the button, such as the font dialog of the Font field.
 
 ### Changed
 - **Object inspector, typing a value** - a field of the object inspector with a drop-down list also accepts a value typed into it, such as `alClient` in the Align field.

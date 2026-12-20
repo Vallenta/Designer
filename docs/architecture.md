@@ -1882,6 +1882,20 @@ editors as one list, so the intersection and what counts as equal are theirs to
 decide — but such a row also carries the other instances, because a row that
 degrades has to reach them itself or write half a selection.
 
+**Child rows exist for several components on the editor path.** The element
+rows of a set and the property rows of a sub-object are built for a selection
+of several components as for one, and a row shows a value only when every
+selected component holds the same value. A child row carries the sub-objects of
+the other components, such as their fonts, for the same reason as a top-level
+row. An element row named after an element of a published set is not written
+through its editor: the editor writes the set of the first component, with the
+element changed, to every component, which replaces the other elements in the
+sets of the rest of the selection. The row writes the element into the set of
+each component on its own and reports the change to the designer, as the editor
+does. A write refused by one component puts back the sets already written, so a
+refused value changes no component. Rows read from type information have no
+child rows for several components.
+
 What may be edited is the editor's own answer: `paReadOnly` and
 `paDisplayReadOnly` are honoured, and `paReadOnly` with `paValueEditable` means a
 list or a dialog may set the value while free text may not.
@@ -1945,15 +1959,33 @@ its row on every scroll; while that row is out of view the editor lies outside
 the client area, clipped by the grid, and keeps its text and the focus. A key
 or a drop-down in the editor scrolls its row back into view first.
 
-A double-click activates the row from either column. On an event row it opens
-the wired handler, or, where none is wired, wires the default name and requests
-the handler. One double-click over the value cell is not Windows' to report —
-the press that opens the overlay editor lands on the grid and the press after it
-on the editor — and only that one is reassembled, from `WM_PARENTNOTIFY` (see
-Constraints and Pitfalls). Every other double-click over the editor arrives as
-the editor's own `OnDblClick`. A handler name typed into the editor and not yet
-entered is written rather than discarded: the write wires the event and requests
-the handler, which leaves nothing to activate on top of it.
+A double-click activates an event row from either column: it opens the wired
+handler, or, when none is wired, wires the default name and requests the
+handler. On the value cell of any other row with a drop-down it writes the next
+choice, by the rule of the IDE's object inspector: the choice after the current
+value, and the first choice after the last one or when the value is not among
+the choices. A row built from a property editor steps only when the editor
+reports `paValueList`, opens no dialog and reports `AutoFill` True; with
+`paSortList` the steps follow the choices sorted case-insensitively. The value
+is written like a value chosen from the list, as one undo step, and on a
+multi-selection a set element is written into the set of each component. On
+the value cell of a row with a `...` button a double-click runs the dialog of
+the button, as the IDE's object inspector does, such as the font dialog for
+Font.
+
+Windows reports no double-click for one gesture over the value cell: the press
+that opens the overlay editor lands on the grid and the press after it on the
+editor. Only that gesture is reassembled, from `WM_PARENTNOTIFY` (see
+Constraints and Pitfalls); for an edit box it is reassembled only on a row with
+a dialog, so a double-click in any other edit box selects text. A press on the
+`...` button is left to the button. A row with the button alone leaves the
+value text uncovered, so both presses reach the grid, and Windows reports the
+pair to the grid itself; the grid takes the cell of the double-click from the
+coordinates of the press rather than from the cursor. Every other double-click
+over the editor arrives as the editor's own `OnDblClick`. On an event row a
+handler name typed into the editor and not yet entered is written rather than
+discarded: the write wires the event and requests the handler. On any other row
+a double-click in typed text selects a word of it and writes nothing.
 
 **Keys typed in a design window edit a row of the inspector.** A design window
 of the IDE, such as the menu designer, passes each key not handled by the window
@@ -2689,6 +2721,21 @@ stage is exercised deliberately.
   each press that failed the test instead makes two clicks activate the row at
   any spacing: a repeated notification for one press, or the press after a
   press that missed, then pairs against a moment ago.
+- **The press completing a reassembled double-click reaches the editor after
+  the double-click has hidden it.** `WM_PARENTNOTIFY` arrives before the press
+  is delivered, so when the double-click writes a value or runs a dialog and
+  hides the overlay editor, the press goes to the hidden window: the edit
+  control of a `csDropDown` combo box and an edit box take the keyboard focus,
+  and a `csDropDownList` combo box opens its list. The inspector's combo box
+  and edit box discard one left press after such a double-click, the combo box
+  in `WndProc` and in `EditWndProc`, which receives the messages of its edit
+  control. The grid arms the discard before the action, because a message loop
+  inside the action, such as a message box, can deliver the press before the
+  action returns. It disarms the discard for an editor still shown afterwards,
+  unless the action posted a dialog, and for an editor shown again. The dialog
+  of a reassembled double-click runs from a message posted to the grid, after
+  the press: a modal loop started inside `WM_PARENTNOTIFY` would keep the press
+  pending for as long as the dialog is open.
 - **A draw grid moves its selection on the wheel and leaves its child controls
   where they are when it scrolls.** The inherited `DoMouseWheelDown` and
   `DoMouseWheelUp` step the current row, which applies and closes the

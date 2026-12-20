@@ -251,6 +251,10 @@ function EditorAttributes(const AProp: IProperty;
 // Values the editor offers as a pick list, empty when it offers none. False
 // when the editor raised.
 function EditorChoices(const AProp: IProperty; out AChoices: TArray<string>): Boolean;
+// Reads AutoFill of the editor into AAutoFill, which is False for an editor
+// whose choices are not stepped through by a double-click. Returns False when
+// the editor raised, with AAutoFill False.
+function EditorAutoFill(const AProp: IProperty; out AAutoFill: Boolean): Boolean;
 // Sub-properties of an expandable property. False when the editor raised.
 function EditorChildren(const AProp: IProperty;
   out AChildren: TArray<IProperty>): Boolean;
@@ -382,6 +386,18 @@ begin
     end;
   finally
     Collector.Free;
+  end;
+end;
+
+function EditorAutoFill(const AProp: IProperty; out AAutoFill: Boolean): Boolean;
+begin
+  AAutoFill := False;
+  try
+    AAutoFill := AProp.AutoFill;
+    Result := True;
+  except
+    on Exception do
+      Result := False;
   end;
 end;
 

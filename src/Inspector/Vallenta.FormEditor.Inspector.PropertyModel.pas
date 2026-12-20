@@ -90,6 +90,13 @@ type
     function Expandable: Boolean; virtual;
     // Drop-down choices; empty for a row edited as plain text.
     function PickList: TArray<string>; virtual;
+    // Choice selected by a double-click on the value, as in the IDE's object
+    // inspector: the choice after the current value, or the first choice when
+    // the current value is the last or is not among them. False when a
+    // double-click selects no value: an event or color row, a row with a
+    // dialog or without choices, and a row whose editor reports AutoFill
+    // False.
+    function NextChoice(out AText: string): Boolean; virtual;
     // Writes the text to the row's instance and then to its peers; a name row
     // renames its own component only. False when the value was refused, in
     // which case nothing is written.
@@ -200,7 +207,7 @@ type
       AEventMap: TEventNameMap; AEvents: Boolean);
     // Builds rows for a selection, replacing the current rows. Several
     // instances yield only the properties they all publish with the identical
-    // type, without child rows and, on the RTTI path, without a Name row.
+    // type, and no Name row; on the RTTI path they also yield no child rows.
     // Without ADesigner, or with HostedEditors off, rows come from RTTI.
     procedure BuildMany(const AInstances: TArray<TPersistent>; ARoot: TComponent;
       AEventMap: TEventNameMap; AEvents: Boolean;
@@ -250,6 +257,12 @@ const
   NoneRef = '(none)';
 
 type
+  // An object holding the set below an element row, with its set property.
+  TSetOwner = record
+    Instance: TPersistent;
+    PropInfo: PPropInfo;
+  end;
+
   // Row read and written through an IProperty of the design-time packages.
   TEditorRow = class(TPropertyRow)
   private
@@ -259,15 +272,26 @@ type
     FMultiple: Boolean;
     FDegraded: Boolean;
     FLastError: string;
+    FSetOwners: TArray<TSetOwner>;
+    FElementBit: Integer;
     procedure Degrade;
     function Differs: Boolean;
     function IsEvent: Boolean;
+    // Binds an element row of a multi-selection to the set of AParent's
+    // instance and of each of its peers. Leaves the row unbound when AParent
+    // is not a set row with an instance or the row's name names no element.
+    procedure BindSetOwners(AParent: TPropertyRow);
+    // Writes the element into the set of each bound object and reports the
+    // change to the designer. False when a write raised; every set is then as
+    // it was.
+    function WriteElementToEach(AInclude: Boolean): Boolean;
   public
     constructor Create(const AProp: IProperty; const ADesigner: IDesigner;
       AInstance: TPersistent; ALevel: Integer; AMultiple: Boolean);
     function ValueText: string; override;
     function CanEdit: Boolean; override;
     function PickList: TArray<string>; override;
+    function NextChoice(out AText: string): Boolean; override;
     function AllowsFreeText: Boolean; override;
     function SetValueText(const Text: string): Boolean; override;
     function HasDialog: Boolean; override;
@@ -304,6 +328,28 @@ end;
 procedure TIdentCollector.Add(const Ident: string);
 begin
   FNames.Add(Ident);
+end;
+
+// Entry of AChoices after the one equal to ACurrent, case-insensitive; the
+// first entry when ACurrent is the last one or is not among them. False when
+// AChoices is empty.
+function ChoiceAfter(const AChoices: TArray<string>; const ACurrent: string;
+  out AText: string): Boolean;
+var
+  I, Next: Integer;
+begin
+  AText := '';
+  if Length(AChoices) = 0 then
+    Exit(False);
+  Next := 0;
+  for I := 0 to High(AChoices) do
+    if AnsiSameText(AChoices[I], ACurrent) then
+    begin
+      Next := (I + 1) mod Length(AChoices);
+      Break;
+    end;
+  AText := AChoices[Next];
+  Result := True;
 end;
 
 { TPropertyRow }
@@ -668,6 +714,16 @@ begin
         end;
       end;
   end;
+end;
+
+function TPropertyRow.NextChoice(out AText: string): Boolean;
+begin
+  AText := '';
+  // The IDE opens the color dialog on a double-click rather than stepping
+  // through the color names.
+  if FKind in [prkEvent, prkColor] then
+    Exit(False);
+  Result := ChoiceAfter(PickList, ValueText, AText);
 end;
 
 function TPropertyRow.AsColor: Integer;
@@ -1192,7 +1248,105 @@ begin
     FLastError := Format('"%s" is not True or False', [Text]);
     Exit(False);
   end;
+  // The editor writes the set of the first instance, with the element changed,
+  // to every instance; a bound row changes the element in each set alone.
+  if FSetOwners <> nil then
+    Exit(WriteElementToEach(SameText(Text, 'True')));
   Result := EditorSetValue(FProp, Text, FLastError);
+end;
+
+// Bit of the set element named AName in a set of ACompType, counted from the
+// lowest value of ACompType as the set element editor counts it; -1 when AName
+// names no element. An element of an integer range is named by its value, one
+// of a character range by '#' and its code.
+function ElementBit(ACompType: PTypeInfo; const AName: string): Integer;
+var
+  Data: PTypeData;
+  Value: Integer;
+begin
+  Result := -1;
+  case ACompType^.Kind of
+    tkEnumeration:
+      Value := GetEnumValue(ACompType, AName);
+    tkInteger:
+      if not TryStrToInt(AName, Value) then
+        Exit;
+    tkChar, tkWChar:
+      if not AName.StartsWith('#') or
+        not TryStrToInt(AName.Substring(1), Value) then
+        Exit;
+  else
+    Exit;
+  end;
+  Data := GetTypeData(ACompType);
+  if (Value >= Data^.MinValue) and (Value <= Data^.MaxValue) then
+    Result := Value - Data^.MinValue;
+end;
+
+procedure TEditorRow.BindSetOwners(AParent: TPropertyRow);
+var
+  SetName: string;
+  Peer: TPersistent;
+
+  procedure AddOwner(AInstance: TPersistent);
+  var
+    Owner: TSetOwner;
+  begin
+    Owner.Instance := AInstance;
+    Owner.PropInfo := GetPropInfo(AInstance.ClassInfo, SetName);
+    if Owner.PropInfo <> nil then
+      FSetOwners := FSetOwners + [Owner];
+  end;
+
+begin
+  if (AParent.Instance = nil) or (AParent.FPropInfo = nil) or
+    (AParent.FPropInfo^.PropType^.Kind <> tkSet) then
+    Exit;
+  FElementBit := ElementBit(
+    GetTypeData(AParent.FPropInfo^.PropType^)^.CompType^, Name);
+  if FElementBit < 0 then
+    Exit;
+  SetName := string(AParent.FPropInfo^.Name);
+  AddOwner(AParent.Instance);
+  for Peer in AParent.FPeers do
+    AddOwner(Peer);
+end;
+
+function TEditorRow.WriteElementToEach(AInclude: Boolean): Boolean;
+var
+  Previous: TArray<NativeInt>;
+  Mask: NativeInt;
+  I, Written: Integer;
+begin
+  Mask := NativeInt(1) shl FElementBit;
+  SetLength(Previous, Length(FSetOwners));
+  Written := 0;
+  try
+    for I := 0 to High(FSetOwners) do
+    begin
+      Previous[I] := GetOrdProp(FSetOwners[I].Instance, FSetOwners[I].PropInfo);
+      if AInclude then
+        SetOrdProp(FSetOwners[I].Instance, FSetOwners[I].PropInfo,
+          Previous[I] or Mask)
+      else
+        SetOrdProp(FSetOwners[I].Instance, FSetOwners[I].PropInfo,
+          Previous[I] and not Mask);
+      Written := I + 1;
+    end;
+    if FDesigner <> nil then
+      FDesigner.Modified;
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      FLastError := E.Message;
+      // A refused write changes no instance, so the sets already written are
+      // put back before the refusal is reported.
+      for I := Written - 1 downto 0 do
+        SetOrdProp(FSetOwners[I].Instance, FSetOwners[I].PropInfo, Previous[I]);
+      Result := False;
+    end;
+  end;
 end;
 
 function TEditorRow.EditValue: Boolean;
@@ -1235,6 +1389,38 @@ begin
   end;
 end;
 
+function TEditorRow.NextChoice(out AText: string): Boolean;
+var
+  Choices: TArray<string>;
+  AutoFill: Boolean;
+begin
+  AText := '';
+  if FDegraded or (Kind in [prkEvent, prkName]) then
+    Exit(inherited NextChoice(AText));
+  if HasDialog or not (paValueList in FAttributes) then
+    Exit(False);
+  if not EditorAutoFill(FProp, AutoFill) then
+  begin
+    Degrade;
+    Exit(inherited NextChoice(AText));
+  end;
+  if not AutoFill then
+    Exit(False);
+  Choices := PickList;
+  if FDegraded then
+    Exit(inherited NextChoice(AText));
+  // The IDE steps through the choices of a paSortList editor in sorted
+  // order, compared case-insensitively; the drop-down lists them as the
+  // editor delivers them.
+  if paSortList in FAttributes then
+    TArray.Sort<string>(Choices, TComparer<string>.Construct(
+      function(const ALeft, ARight: string): Integer
+      begin
+        Result := AnsiCompareText(ALeft, ARight);
+      end));
+  Result := ChoiceAfter(Choices, ValueText, AText);
+end;
+
 function TEditorRow.AllowsFreeText: Boolean;
 begin
   if FDegraded or (Kind in [prkEvent, prkName]) then
@@ -1242,17 +1428,45 @@ begin
   Result := (paValueList in FAttributes) and not (paReadOnly in FAttributes);
 end;
 
-function SubObjectOf(ARow: TPropertyRow): TPersistent;
+// Object held by the class-typed property APropInfo of AInstance; nil when
+// either is nil or the property holds no TPersistent.
+function SubObjectOf(AInstance: TPersistent; APropInfo: PPropInfo): TPersistent;
 var
   Value: TObject;
 begin
   Result := nil;
-  if (ARow.Instance = nil) or (ARow.FPropInfo = nil) or
-    (ARow.FPropInfo^.PropType^.Kind <> tkClass) then
+  if (AInstance = nil) or (APropInfo = nil) or
+    (APropInfo^.PropType^.Kind <> tkClass) then
     Exit;
-  Value := GetObjectProp(ARow.Instance, ARow.FPropInfo);
+  Value := GetObjectProp(AInstance, APropInfo);
   if Value is TPersistent then
     Result := TPersistent(Value);
+end;
+
+// Objects held by the property of ARow in each of its peers, in peer order; a
+// peer holding none is left out. Empty for a property not of a class type.
+function PeerSubObjects(ARow: TPropertyRow): TArray<TPersistent>;
+var
+  Found: TList<TPersistent>;
+  Peer, SubObject: TPersistent;
+  PropName: string;
+begin
+  Result := nil;
+  if ARow.FPropInfo = nil then
+    Exit;
+  PropName := string(ARow.FPropInfo^.Name);
+  Found := TList<TPersistent>.Create;
+  try
+    for Peer in ARow.FPeers do
+    begin
+      SubObject := SubObjectOf(Peer, GetPropInfo(Peer.ClassInfo, PropName));
+      if SubObject <> nil then
+        Found.Add(SubObject);
+    end;
+    Result := Found.ToArray;
+  finally
+    Found.Free;
+  end;
 end;
 
 procedure TPropertyModel.AddEditorChildren(ARow: TPropertyRow; ALevel: Integer);
@@ -1261,19 +1475,28 @@ var
   Children: TArray<IProperty>;
   Child: IProperty;
   ChildRow: TEditorRow;
+  SubObject: TPersistent;
+  Peers: TArray<TPersistent>;
 begin
   if (ALevel > 2) or not (ARow is TEditorRow) then
     Exit;
   Parent := TEditorRow(ARow);
-  if Parent.FMultiple or not (paSubProperties in Parent.Attributes) then
+  if not (paSubProperties in Parent.Attributes) then
     Exit;
   if not EditorChildren(Parent.Prop, Children) then
     Exit;
+  SubObject := SubObjectOf(Parent.Instance, Parent.FPropInfo);
+  Peers := PeerSubObjects(Parent);
   for Child in Children do
   begin
-    ChildRow := TEditorRow.Create(Child, Parent.FDesigner, SubObjectOf(Parent),
-      ALevel, False);
+    ChildRow := TEditorRow.Create(Child, Parent.FDesigner, SubObject, ALevel,
+      Parent.FMultiple);
     Adopt(ChildRow);
+    // The peers let a degraded child row write the sub-objects of the whole
+    // selection, as they do for a top-level row.
+    ChildRow.FPeers := Peers;
+    if Parent.FMultiple and EditorIsSetElement(Child) then
+      ChildRow.BindSetOwners(Parent);
     ARow.Children.Add(ChildRow);
     AddEditorChildren(ChildRow, ALevel + 1);
   end;
