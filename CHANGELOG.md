@@ -13,6 +13,7 @@ All notable changes to **Vallenta Designer** will be documented in this file. Ve
 ### Changed
 - **Object inspector, typing a value** - a field of the object inspector with a drop-down list also accepts a value typed into it, such as `alClient` in the Align field.
 - **Object inspector, font character set** - the Charset field below Font in the object inspector shows the character set by its name, such as `EASTEUROPE_CHARSET`.
+- **Object inspector, selecting another component** - a field expanded in the object inspector stays expanded when another component is selected, and the selected field stays selected if that component has it, such as the akRight field below Anchors.
 
 ### Fixed
 - **Component editors, editor windows** - a window opened by a component editor appears over the design surface, such as the Fields Editor of a `TADOQuery`.

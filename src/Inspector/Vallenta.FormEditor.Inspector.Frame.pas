@@ -213,15 +213,20 @@ begin
   Result := FDesigner.SelectedPersistents;
 end;
 
+// The row path of each grid is read before the rebuild frees the rows, and
+// selected again on the new rows.
 procedure TInspectorFrame.RebuildGrids;
 var
   Instances: TArray<TPersistent>;
   Piece: TPreservedPiece;
+  PropertyPath, EventPath: string;
 begin
   // The rebuild frees every row; each grid holds a pointer to the row being
   // edited.
   FPropertyGrid.CancelEdit;
   FEventGrid.CancelEdit;
+  PropertyPath := FPropertyGrid.RowPathToRestore;
+  EventPath := FEventGrid.RowPathToRestore;
   FPropertyGrid.ReadOnly := (FDesigner <> nil) and FDesigner.Guarded;
   FEventGrid.ReadOnly := FPropertyGrid.ReadOnly;
   Piece := nil;
@@ -258,6 +263,8 @@ begin
   end;
   FPropertyGrid.ShowModel(FPropertyModel);
   FEventGrid.ShowModel(FEventModel);
+  FPropertyGrid.RestoreRowPath(PropertyPath);
+  FEventGrid.RestoreRowPath(EventPath);
 end;
 
 procedure TInspectorFrame.RefreshRows;

@@ -67,6 +67,10 @@ type
     // Row whose dialog a posted WM_RUNROWDIALOG runs; nil when none is
     // pending. HideEditors clears it.
     FDialogRow: TPropertyRow;
+    // Path asked for by the last RestoreRowPath and missing from the model;
+    // empty when that call found its row. SelectCell clears it on every move
+    // of the current row.
+    FWantedPath: string;
     procedure ModalSeen(Sender: TObject);
     procedure HideEditors;
     procedure ShowEditorFor(Row: TPropertyRow);
@@ -94,6 +98,9 @@ type
     procedure EditorExit(Sender: TObject);
     procedure ComboSelected(Sender: TObject);
     function RowAt(Index: Integer): TPropertyRow;
+    // Path of the current row as TPropertyModel.PathOf gives it; empty without
+    // a model or a visible row.
+    function CurrentRowPath: string;
     function ExpanderRect(const CellRect: TRect; Row: TPropertyRow): TRect;
     // Value cell of the selected row while that row is fully in view;
     // otherwise a rectangle of that size placed a row height beyond the edge
@@ -163,6 +170,20 @@ type
     // Makes the visible top-level row named AName the current row, applying
     // any open editor first. False when the model shows no such row.
     function SelectRowNamed(const AName: string): Boolean;
+    // Makes the visible row with the path APath the current row, applying any
+    // open editor first. Click does not run, so no editor opens and no row
+    // expands under the mouse. False when the model shows no such row; the
+    // current row then stays as it is.
+    function SelectRowPath(const APath: string): Boolean;
+    // Path of the row to select again after the rows are rebuilt, read before
+    // the rows are freed: the path asked for by a RestoreRowPath that found no
+    // row, until the current row is moved; otherwise the path of the current
+    // row.
+    function RowPathToRestore: string;
+    // Selects APath through SelectRowPath after the rows are rebuilt. Without
+    // such a row the current row stays at its index, and RowPathToRestore
+    // returns APath until the current row is moved.
+    procedure RestoreRowPath(const APath: string);
     // Opens the current row's text editor holding AKey with the caret after
     // it, and focuses it. While a typed edit is open, AKey is typed into it
     // instead, Backspace included, and the editor takes the focus back. False
@@ -464,11 +485,16 @@ begin
   HideEditors;
 end;
 
+// Every move of the current row passes here: a click, a key, SelectRowNamed,
+// SelectRowPath and the clamp of a smaller row count.
 function TPropertyGrid.SelectCell(ACol, ARow: Integer): Boolean;
 begin
   Result := inherited SelectCell(ACol, ARow);
   if Result and (ARow <> Row) then
+  begin
+    FWantedPath := '';
     ApplyEditor;
+  end;
 end;
 
 procedure TPropertyGrid.WMParentNotify(var Message: TWMParentNotify);
@@ -1099,6 +1125,43 @@ begin
       Exit(True);
     end;
   Result := False;
+end;
+
+function TPropertyGrid.CurrentRowPath: string;
+begin
+  if (FModel = nil) or (Row < 0) or (Row >= FModel.VisibleCount) then
+    Exit('');
+  Result := FModel.PathOf(Row);
+end;
+
+// Setting Row runs Click, which opens an editor or toggles the expander under
+// Mouse.CursorPos; MoveColRow moves the current row alone.
+function TPropertyGrid.SelectRowPath(const APath: string): Boolean;
+var
+  Index: Integer;
+begin
+  if (FModel = nil) or (APath = '') then
+    Exit(False);
+  Index := FModel.IndexOfPath(APath);
+  Result := Index >= 0;
+  if Result then
+    MoveColRow(Col, Index, True, True);
+end;
+
+function TPropertyGrid.RowPathToRestore: string;
+begin
+  if FWantedPath <> '' then
+    Result := FWantedPath
+  else
+    Result := CurrentRowPath;
+end;
+
+procedure TPropertyGrid.RestoreRowPath(const APath: string);
+begin
+  FWantedPath := '';
+  if (APath = '') or SelectRowPath(APath) then
+    Exit;
+  FWantedPath := APath;
 end;
 
 function TPropertyGrid.BeginTypedEdit(AKey: Char): Boolean;

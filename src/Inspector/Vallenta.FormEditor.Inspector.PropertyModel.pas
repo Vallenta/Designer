@@ -174,11 +174,16 @@ const
 
 type
   // Builds and holds the rows for one selection and the flattened list of the
-  // visible ones; every row is freed with the model.
+  // visible ones; every row is freed with the model. Expansion is kept by row
+  // path across builds: a row starts expanded when the last row with its path
+  // was expanded, also across selections lacking that path.
   TPropertyModel = class
   private
     FRows: TObjectList<TPropertyRow>;
     FVisible: TList<TPropertyRow>;
+    // Paths of the expandable rows last seen expanded; sorted,
+    // case-insensitive. Updated by Clear from the rows being freed.
+    FExpandedPaths: TStringList;
     FRoot: TComponent;
     FEventMap: TEventNameMap;
     FCoupling: ICodeCoupling;
@@ -195,6 +200,11 @@ type
     function BuildFromEditors(const AInstances: TArray<TPersistent>;
       const ADesigner: IDesigner; AEvents: Boolean): Boolean;
     procedure AddEditorChildren(ARow: TPropertyRow; ALevel: Integer);
+    procedure NoteExpansion(ARows: TObjectList<TPropertyRow>;
+      const APrefix: string);
+    procedure ApplyExpansion(ARows: TObjectList<TPropertyRow>;
+      const APrefix: string);
+    procedure FinishBuild;
     function GetVisibleCount: Integer;
     function GetVisibleRow(Index: Integer): TPropertyRow;
   public
@@ -216,13 +226,20 @@ type
     procedure BeginNotice;
     // Adds one read-only notice row and refreshes the visible list.
     procedure AddNotice(const AName, AText: string);
-    // Removes every row and empties the visible list.
+    // Removes every row and empties the visible list. The expansion of the
+    // removed rows is recorded by path for the next build.
     procedure Clear;
     // Rebuilds the visible list from the row tree and the expansion flags.
     procedure Flatten;
     // Expands or collapses one row and rebuilds the visible list; a row
     // without children is left unchanged.
     procedure ToggleExpanded(Row: TPropertyRow);
+    // Path of visible row AIndex: the row names from its top-level row down,
+    // joined with dots, such as Font.Name.
+    function PathOf(AIndex: Integer): string;
+    // Visible row with the path APath, compared case-insensitively; -1 when
+    // no visible row has it.
+    function IndexOfPath(const APath: string): Integer;
     // Optional log target; a build that falls back from the hosted editors to
     // RTTI logs a warning, suppressed while the class stays the same.
     property Log: TDesignLog read FLog write FLog;
@@ -255,6 +272,8 @@ uses
 
 const
   NoneRef = '(none)';
+  // Separates the row names of a path.
+  PathSeparator = '.';
 
 type
   // An object holding the set below an element row, with its set property.
@@ -961,19 +980,98 @@ begin
   inherited Create;
   FRows := TObjectList<TPropertyRow>.Create(True);
   FVisible := TList<TPropertyRow>.Create;
+  FExpandedPaths := TStringList.Create(dupIgnore, True, False);
 end;
 
 destructor TPropertyModel.Destroy;
 begin
   FVisible.Free;
   FRows.Free;
+  FExpandedPaths.Free;
   inherited Destroy;
 end;
 
 procedure TPropertyModel.Clear;
 begin
+  NoteExpansion(FRows, '');
   FRows.Clear;
   FVisible.Clear;
+end;
+
+// A row without children is skipped and leaves the recorded state of its path
+// unchanged, such as a sub-object row of several components on the RTTI path.
+procedure TPropertyModel.NoteExpansion(ARows: TObjectList<TPropertyRow>;
+  const APrefix: string);
+var
+  Row: TPropertyRow;
+  Path: string;
+  Index: Integer;
+begin
+  for Row in ARows do
+  begin
+    if not Row.Expandable then
+      Continue;
+    Path := APrefix + Row.Name;
+    if Row.Expanded then
+      FExpandedPaths.Add(Path)
+    else if FExpandedPaths.Find(Path, Index) then
+      FExpandedPaths.Delete(Index);
+    NoteExpansion(Row.Children, Path + PathSeparator);
+  end;
+end;
+
+procedure TPropertyModel.ApplyExpansion(ARows: TObjectList<TPropertyRow>;
+  const APrefix: string);
+var
+  Row: TPropertyRow;
+  Path: string;
+  Index: Integer;
+begin
+  for Row in ARows do
+  begin
+    if not Row.Expandable then
+      Continue;
+    Path := APrefix + Row.Name;
+    Row.Expanded := FExpandedPaths.Find(Path, Index);
+    ApplyExpansion(Row.Children, Path + PathSeparator);
+  end;
+end;
+
+procedure TPropertyModel.FinishBuild;
+begin
+  ApplyExpansion(FRows, '');
+  Flatten;
+end;
+
+// The ancestors of a visible row are the nearest rows above it with a lower
+// level, since Flatten lists the descendants of a row directly after it and
+// before the next row of the same or a lower level.
+function TPropertyModel.PathOf(AIndex: Integer): string;
+var
+  Level, I: Integer;
+begin
+  Result := FVisible[AIndex].Name;
+  Level := FVisible[AIndex].Level;
+  for I := AIndex - 1 downto 0 do
+  begin
+    if Level = 0 then
+      Break;
+    if FVisible[I].Level < Level then
+    begin
+      Level := FVisible[I].Level;
+      Result := FVisible[I].Name + PathSeparator + Result;
+    end;
+  end;
+end;
+
+function TPropertyModel.IndexOfPath(const APath: string): Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to FVisible.Count - 1 do
+    if SameText(PathOf(I), APath) then
+      Exit(I);
+  Result := -1;
 end;
 
 function SharedByAll(const AInstances: TArray<TPersistent>; ARow: TPropertyRow;
@@ -1034,7 +1132,7 @@ begin
   finally
     FMultiple := False;
   end;
-  Flatten;
+  FinishBuild;
 end;
 
 procedure TPropertyModel.BeginNotice;
@@ -1546,7 +1644,7 @@ begin
     begin
       Result := CompareText(A.Name, B.Name);
     end));
-  Flatten;
+  FinishBuild;
 end;
 
 procedure TPropertyModel.AddSetElements(Row: TPropertyRow);
@@ -1624,7 +1722,7 @@ begin
   if AInstance = nil then
     Exit;
   BuildInto(AInstance, 0, FRows, AEvents);
-  Flatten;
+  FinishBuild;
 end;
 
 procedure TPropertyModel.Flatten;

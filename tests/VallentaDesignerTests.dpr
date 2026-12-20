@@ -68,7 +68,8 @@ uses
   Vallenta.FormEditor.Tests.InspectorGrid in 'Vallenta.FormEditor.Tests.InspectorGrid.pas',
   Vallenta.FormEditor.Tests.ComponentVerbs in 'Vallenta.FormEditor.Tests.ComponentVerbs.pas',
   Vallenta.FormEditor.Tests.DesignNotifications in 'Vallenta.FormEditor.Tests.DesignNotifications.pas',
-  Vallenta.FormEditor.Tests.RootHandles in 'Vallenta.FormEditor.Tests.RootHandles.pas';
+  Vallenta.FormEditor.Tests.RootHandles in 'Vallenta.FormEditor.Tests.RootHandles.pas',
+  Vallenta.FormEditor.Tests.InspectorSelection in 'Vallenta.FormEditor.Tests.InspectorSelection.pas';
 
 var
   Runner: ITestRunner;
