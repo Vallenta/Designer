@@ -13,11 +13,11 @@ unit Vallenta.FormEditor.Surface.Handles;
 // erased when a control repaints itself, and the desktop compositor discards
 // direct screen output.
 //
-// The windows are parented to the window Chrome names, normally the
-// document's host window and not the designed container the target is a child
-// of: a parent that arranges its children treats an inserted window as one of
-// them (a TToolBar as a toolbar item). Bounds are passed in the target
-// parent's client coordinates and mapped into the host's. Main thread only.
+// Windows are parented to the Chrome window, normally the document's host,
+// never to a designed container, which would arrange them as its children.
+// Handles and drag rectangles given in a parent outside Chrome, such as a form
+// root's, go to that parent; guide lines always use Chrome. Bounds are in the
+// target parent's client coordinates. Main thread only.
 
 interface
 
@@ -35,6 +35,14 @@ type
   THandleKind = (hkTopLeft, hkTop, hkTopRight, hkLeft, hkRight, hkBottomLeft,
     hkBottom, hkBottomRight);
 
+  // A subset of the eight grab handles, as shown by a THandleSet.
+  THandleKinds = set of THandleKind;
+
+const
+  // All eight grab handles.
+  AllHandleKinds = [Low(THandleKind) .. High(THandleKind)];
+
+type
   // Stage reported by THandleDragEvent for a grab handle.
   THandleDragStage = (hdsBegin, hdsMove, hdsEnd);
 
@@ -55,6 +63,9 @@ type
     FOnDrag: THandleDragEvent;
     procedure WMNCHitTest(var Message: TWMNCHitTest); message WM_NCHITTEST;
   protected
+    // Keeps the bounds: a handle is HandleSize pixels square at any PPI, and
+    // the designer places it whenever the selection's bounds change.
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -110,7 +121,8 @@ type
     // does not count them in sibling TabOrder values.
     procedure SinkInTabOrder;
     // Parent window for the strips, normally the document's host window.
-    // Nil parents them to the AParent passed to ShowRect.
+    // Nil, or a window not containing the AParent passed to ShowRect, parents
+    // them to that AParent.
     property Chrome: TWinControl read FChrome write FChrome;
     // Control the shown rectangle is given in; nil while hidden.
     property ShownIn: TWinControl read FParent;
@@ -150,33 +162,38 @@ type
     property Chrome: TWinControl read FChrome write FChrome;
   end;
 
-  // The eight grab handles shown around one control. The handles are hidden
-  // and unparented when the target is not a TControl or has no parent.
+  // The grab handles shown around one control. The handles are hidden and
+  // unparented when the target is not a TControl or has no parent.
   THandleSet = class
   private
     FHandles: array [THandleKind] of THandleWindow;
     FChrome: TWinControl;
     FTarget: TControl;
-    procedure PositionHandle(Kind: THandleKind);
+    FKinds: THandleKinds;
+    function Home: TWinControl;
+    procedure PositionHandle(Kind: THandleKind; AWindow: TWinControl);
   public
     // Creates the eight handles, hidden and filled with AColor; AOnDrag
     // receives every drag stage, nil leaves the whole set inert.
     constructor Create(AOnDrag: THandleDragEvent; AColor: TColor);
     destructor Destroy; override;
-    // Shows the handles around AComponent, or hides and unparents them when
-    // AComponent is not a TControl or has no parent.
-    procedure ShowFor(AComponent: TComponent);
-    // Repositions the handles on the current target bounds and raises them;
-    // does nothing while no parented target is set.
+    // Shows the handles of AKinds around AComponent and hides the others, or
+    // hides and unparents all of them when AComponent is not a TControl or
+    // has no parent.
+    procedure ShowFor(AComponent: TComponent;
+      const AKinds: THandleKinds = AllHandleKinds);
+    // Repositions the shown handles on the current target bounds and raises
+    // them; does nothing while no parented target is set.
     procedure Update;
     // Hides the handles and unparents them; Target keeps its last value.
     procedure Detach;
     // Moves the handles to the end of their parent's tab list, so streaming
     // does not count them in sibling TabOrder values.
     procedure SinkInTabOrder;
-    // Parent window for the handles, normally the document's host window; nil
-    // parents them to the target's own parent. ShowFor applies the parenting,
-    // Update maps positions through the current value.
+    // Parent window for the handles, normally the document's host window.
+    // Nil, or a window not containing the target's parent, parents them to
+    // the target's parent. ShowFor applies the parenting, Update maps
+    // positions through the current value.
     property Chrome: TWinControl read FChrome write FChrome;
     // Control the handles are positioned around. Set by ShowFor, nil when it
     // received a non-control, and left unchanged by Detach.
@@ -237,6 +254,10 @@ begin
   Width := HandleSize;
   Height := HandleSize;
   Visible := False;
+end;
+
+procedure THandleWindow.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
 end;
 
 procedure THandleWindow.Paint;
@@ -340,7 +361,7 @@ begin
   FParent := AParent;
   FBounds := Bounds;
   Home := FChrome;
-  if Home = nil then
+  if (Home = nil) or not Home.ContainsControl(AParent) then
     Home := AParent;
   if Home = AParent then
     Origin := Point(0, 0)
@@ -518,7 +539,15 @@ begin
   inherited Destroy;
 end;
 
-procedure THandleSet.PositionHandle(Kind: THandleKind);
+function THandleSet.Home: TWinControl;
+begin
+  Result := FChrome;
+  if (Result = nil) or not Result.ContainsControl(FTarget.Parent) then
+    Result := FTarget.Parent;
+end;
+
+// AWindow is the parent the handle is shown in, as Home answers it.
+procedure THandleSet.PositionHandle(Kind: THandleKind; AWindow: TWinControl);
 var
   Bounds: TRect;
   Center: TPoint;
@@ -534,16 +563,17 @@ begin
     hkBottom:      Center := Point((Bounds.Left + Bounds.Right) div 2, Bounds.Bottom);
     hkBottomRight: Center := Point(Bounds.Right, Bounds.Bottom);
   end;
-  if (FChrome <> nil) and (FChrome <> FTarget.Parent) then
-    Center := FChrome.ScreenToClient(FTarget.Parent.ClientToScreen(Center));
+  if AWindow <> FTarget.Parent then
+    Center := AWindow.ScreenToClient(FTarget.Parent.ClientToScreen(Center));
   FHandles[Kind].SetBounds(Center.X - HandleSize div 2, Center.Y - HandleSize div 2,
     HandleSize, HandleSize);
 end;
 
-procedure THandleSet.ShowFor(AComponent: TComponent);
+procedure THandleSet.ShowFor(AComponent: TComponent;
+  const AKinds: THandleKinds);
 var
   Kind: THandleKind;
-  Home: TWinControl;
+  Window: TWinControl;
 begin
   if AComponent is TControl then
     FTarget := TControl(AComponent)
@@ -554,27 +584,34 @@ begin
     Detach;
     Exit;
   end;
-  Home := FChrome;
-  if Home = nil then
-    Home := FTarget.Parent;
+  FKinds := AKinds;
+  Window := Home;
   for Kind := Low(THandleKind) to High(THandleKind) do
-  begin
-    FHandles[Kind].Parent := Home;
-    PositionHandle(Kind);
-    FHandles[Kind].Visible := True;
-    FHandles[Kind].BringToFront;
-  end;
+    if Kind in FKinds then
+    begin
+      FHandles[Kind].Parent := Window;
+      PositionHandle(Kind, Window);
+      FHandles[Kind].Visible := True;
+      FHandles[Kind].BringToFront;
+    end
+    else
+    begin
+      FHandles[Kind].Visible := False;
+      FHandles[Kind].Parent := nil;
+    end;
 end;
 
 procedure THandleSet.Update;
 var
   Kind: THandleKind;
+  Window: TWinControl;
 begin
   if (FTarget = nil) or (FTarget.Parent = nil) then
     Exit;
-  for Kind := Low(THandleKind) to High(THandleKind) do
+  Window := Home;
+  for Kind in FKinds do
   begin
-    PositionHandle(Kind);
+    PositionHandle(Kind, Window);
     FHandles[Kind].BringToFront;
   end;
 end;

@@ -55,6 +55,8 @@ type
     [TestCase('pica_components', 'pica_components.dfm')]
     [TestCase('teechart_form', 'teechart_form.dfm')]
     [TestCase('explicit_bounds', 'explicit_bounds.dfm')]
+    [TestCase('borderless_form', 'borderless_form.dfm')]
+    [TestCase('frame_scrolled', 'frame_scrolled.dfm')]
     procedure RoundTripsByteIdentically(const AFixture: string);
 
     [Test]

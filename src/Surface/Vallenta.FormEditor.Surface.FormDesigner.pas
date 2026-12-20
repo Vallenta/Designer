@@ -293,6 +293,12 @@ type
     procedure SyncFrameHost;
     function ApplyBounds(AControl: TControl; ALeft, ATop, AWidth,
       AHeight: Integer): Boolean;
+    function ApplyRootSize(AClientWidth, AClientHeight: Integer): Boolean;
+    procedure StoreRootClientSize(AWidth, AHeight: Boolean);
+    procedure FollowRootResize(AWidth, AHeight: Integer);
+    procedure PinDesignPPI(APinned: Boolean);
+    function RootNonClient: TSize;
+    function ComputeRootResizeRect(DX, DY: Integer): TRect;
     function ComputeDragRect(const CursorPos: TPoint): TRect;
     procedure CommitDrag;
     procedure CancelDrag;
@@ -801,6 +807,13 @@ const
   // declares no name for it.
   CN_SYSKEYUP = CN_BASE + WM_SYSKEYUP;
 
+type
+  // Access to SetDesignInstance, protected in TComponent.
+  TComponentAccess = class(TComponent);
+  // Access to the ClientWidth and ClientHeight of TCustomForm, protected there;
+  // a cast to TCustomForm reaches the TControl properties instead.
+  TFormAccess = class(TCustomForm);
+
 { TFormDesigner }
 
 constructor TFormDesigner.Create(AHost: TCustomForm; ARoot: TComponent;
@@ -825,8 +838,8 @@ begin
   FMemberFrames := TObjectList<TDragFrame>.Create(True);
   FGuides := TGuideLines.Create;
   FHover := THoverFeedback.Create;
-  // Chrome is parented into the host window, never into a designed container:
-  // a container that manages its children (a TToolBar) would give it a slot.
+  // Chrome is the host window and never a designed container: a container
+  // arranging its children (a TToolBar) would give each chrome window a slot.
   FHandles.Chrome := FForm;
   FDragFrame.Chrome := FForm;
   FGuides.Chrome := FForm;
@@ -2005,13 +2018,19 @@ begin
         DisarmAllGuides;
     WM_SIZE:
       if (Sender = FForm) and (TComponent(FForm) = FRoot) then
-        NoteFormSize(TWMSize(Message).Width, TWMSize(Message).Height);
+        FollowRootResize(TWMSize(Message).Width, TWMSize(Message).Height);
     WM_ENTERSIZEMOVE:
       if (Sender = FForm) and (TComponent(FForm) = FRoot) then
         BeginSizeGesture;
     WM_EXITSIZEMOVE:
       if (Sender = FForm) and (TComponent(FForm) = FRoot) then
         EndSizeGesture;
+    WM_DPICHANGED_BEFOREPARENT:
+      if Sender = FForm then
+        PinDesignPPI(True);
+    WM_DPICHANGED_AFTERPARENT:
+      if Sender = FForm then
+        PinDesignPPI(False);
   else
     Result := SwallowNonClient(Sender, Message);
   end;
@@ -2473,8 +2492,16 @@ begin
         FResizeHandle := Kind;
         GetCursorPos(FDragAnchor);
         FDragOrigin := TControl(FSelected).BoundsRect;
-        FDragRect := FDragOrigin;
         FDragParent := TControl(FSelected).Parent;
+        // A frame root's host is only a margin larger than the frame, so a
+        // root's outline is drawn in the window holding the hook host.
+        if (FSelected = FRoot) and (FForm.Parent <> nil) then
+        begin
+          FDragOrigin.SetLocation(FForm.Parent.ScreenToClient(
+            FDragParent.ClientToScreen(FDragOrigin.TopLeft)));
+          FDragParent := FForm.Parent;
+        end;
+        FDragRect := FDragOrigin;
         ShowDragFrame;
       end;
     hdsMove:
@@ -3309,14 +3336,20 @@ begin
   Modified;
 end;
 
+const
+  // Grab handles of a selected root. Its position on the design surface is
+  // presentation, so only its right and bottom edges are dragged.
+  RootHandleKinds = [hkRight, hkBottom, hkBottomRight];
+
 // A selection change or an edit can move, cover or free the hovered
 // component, so the hover feedback is cleared until the next mouse move.
 procedure TFormDesigner.UpdateHandles;
 begin
   ClearHover;
   UpdateTiles;
-  if (FSelected is TControl) and not (FSelected is TCustomForm) and
-    not IsPlaceholder(FSelected) then
+  if (FSelected = FRoot) and (FRoot is TControl) then
+    FHandles.ShowFor(FSelected, RootHandleKinds)
+  else if (FSelected is TControl) and not IsPlaceholder(FSelected) then
     FHandles.ShowFor(FSelected)
   else
     FHandles.ShowFor(nil);
@@ -3538,6 +3571,53 @@ const
     [geRight, geTop], [geLeft], [geRight], [geLeft, geBottom], [geBottom],
     [geRight, geBottom]);
 
+// Outer size minus client size: the border, caption and menu bar of a form
+// root. A shown scroll bar is counted as client area, because a resize can
+// hide it and the client size is what snaps to the grid.
+function TFormDesigner.RootNonClient: TSize;
+var
+  Root: TWinControl;
+  Bar: TScrollBarInfo;
+begin
+  Root := TWinControl(FRoot);
+  Result := TSize.Create(Root.Width - Root.ClientWidth,
+    Root.Height - Root.ClientHeight);
+  if not Root.HandleAllocated then
+    Exit;
+  Bar.cbSize := SizeOf(Bar);
+  if GetScrollBarInfo(Root.Handle, Longint(OBJID_VSCROLL), Bar) and
+     (Bar.rgstate[0] and STATE_SYSTEM_INVISIBLE = 0) then
+    Dec(Result.cx, Bar.rcScrollBar.Width);
+  if GetScrollBarInfo(Root.Handle, Longint(OBJID_HSCROLL), Bar) and
+     (Bar.rgstate[0] and STATE_SYSTEM_INVISIBLE = 0) then
+    Dec(Result.cy, Bar.rcScrollBar.Height);
+end;
+
+// The root keeps its top-left corner. Its client size snaps to the grid, which
+// is drawn from the client origin; no neighbour edge pulls, as a root has no
+// siblings.
+function TFormDesigner.ComputeRootResizeRect(DX, DY: Integer): TRect;
+var
+  Edges: TGuideEdges;
+  NonClient: TSize;
+  ClientWidth, ClientHeight: Integer;
+begin
+  Edges := HandleEdges[FResizeHandle];
+  NonClient := RootNonClient;
+  ClientWidth := FDragOrigin.Width - NonClient.cx;
+  ClientHeight := FDragOrigin.Height - NonClient.cy;
+  if geRight in Edges then
+    ClientWidth := Snap(ClientWidth + DX);
+  if geBottom in Edges then
+    ClientHeight := Snap(ClientHeight + DY);
+  if ClientWidth < 1 then
+    ClientWidth := 1;
+  if ClientHeight < 1 then
+    ClientHeight := 1;
+  Result := TRect.Create(FDragOrigin.TopLeft, ClientWidth + NonClient.cx,
+    ClientHeight + NonClient.cy);
+end;
+
 // A sibling edge within GuideSnapDistance of the unsnapped position wins over
 // the grid; the grid takes an axis with no such edge.
 function TFormDesigner.ComputeDragRect(const CursorPos: TPoint): TRect;
@@ -3548,6 +3628,8 @@ var
 begin
   DX := CursorPos.X - FDragAnchor.X;
   DY := CursorPos.Y - FDragAnchor.Y;
+  if (FDragKind = dkResize) and (FSelected = FRoot) then
+    Exit(ComputeRootResizeRect(DX, DY));
   Result := FDragOrigin;
   if FDragKind = dkMove then
   begin
@@ -3768,7 +3850,7 @@ begin
     Exit;
   end;
   if (FDragKind in [dkMove, dkResize]) and (FSelected is TControl) and
-    (FDragParent <> nil) then
+    (FSelected <> FRoot) and (FDragParent <> nil) then
   begin
     Origin := RootOrigin(FDragParent);
     Target := FDragRect;
@@ -4006,20 +4088,29 @@ var
   Item: TComponent;
   Control: TControl;
   Position: TPoint;
-  Moved: Boolean;
+  NonClient: TSize;
+  Moved, Resized: Boolean;
 begin
-  if FSelected = FRoot then
-    Exit;
   if FDragRect = FDragOrigin then
     Exit;
   if FDragKind = dkResize then
   begin
     PushUndo(uoResize);
-    if not ApplyBounds(TControl(FSelected), FDragRect.Left, FDragRect.Top,
-      FDragRect.Width, FDragRect.Height) then
+    if FSelected = FRoot then
+    begin
+      NonClient := RootNonClient;
+      Resized := ApplyRootSize(FDragRect.Width - NonClient.cx,
+        FDragRect.Height - NonClient.cy);
+    end
+    else
+      Resized := ApplyBounds(TControl(FSelected), FDragRect.Left,
+        FDragRect.Top, FDragRect.Width, FDragRect.Height);
+    if not Resized then
       DropUndo;
     Exit;
   end;
+  if FSelected = FRoot then
+    Exit;
   PushUndo(uoMove);
   DX := FDragRect.Left - FDragOrigin.Left;
   DY := FDragRect.Top - FDragOrigin.Top;
@@ -4095,6 +4186,61 @@ begin
   Modified;
   if Assigned(FOnGeometryChanged) then
     FOnGeometryChanged(Self);
+end;
+
+// The root's position is left as it is. The outer size is built from
+// RootNonClient, so a scroll bar hidden by the resize leaves the client size on
+// the grid.
+function TFormDesigner.ApplyRootSize(AClientWidth, AClientHeight: Integer): Boolean;
+var
+  Root: TControl;
+  NonClient: TSize;
+begin
+  Root := TControl(FRoot);
+  NonClient := RootNonClient;
+  Result := ApplyBounds(Root, Root.Left, Root.Top, AClientWidth + NonClient.cx,
+    AClientHeight + NonClient.cy);
+end;
+
+// A form keeps a stored client size beside its window and applies it again
+// when it is rescaled. SetBounds, the TControl setters and a resize through the
+// window frame leave it behind; the TCustomForm setters update it. Only the
+// selected dimensions are stored: a form applying its stored size sets the width
+// before the height, so storing both at the width's size message would replace
+// the stored height with the old one.
+procedure TFormDesigner.StoreRootClientSize(AWidth, AHeight: Boolean);
+begin
+  if not (FRoot is TCustomForm) then
+    Exit;
+  if AWidth then
+    TFormAccess(FRoot).ClientWidth := TFormAccess(FRoot).ClientWidth;
+  if AHeight then
+    TFormAccess(FRoot).ClientHeight := TFormAccess(FRoot).ClientHeight;
+end;
+
+// The VCL realigns the root's children only after the size message has reached
+// the form, so they are realigned here first and the handles of an anchored
+// child follow it. A form root's own handles sit in its parent.
+procedure TFormDesigner.FollowRootResize(AWidth, AHeight: Integer);
+var
+  Handles: THandleSet;
+begin
+  FForm.Realign;
+  FHandles.Update;
+  for Handles in FSecondaryHandles do
+    Handles.Update;
+  NoteFormSize(AWidth, AHeight);
+end;
+
+// While the flag is set, a parent's rescale keeps the hook host at DesignPPI.
+// It is set only between the WM_DPICHANGED_BEFOREPARENT and
+// WM_DPICHANGED_AFTERPARENT sent to each child window around a monitor DPI
+// change, because on a filer root it changes which Explicit bounds are written.
+procedure TFormDesigner.PinDesignPPI(APinned: Boolean);
+begin
+  TComponentAccess(FForm).SetDesignInstance(APinned);
+  if not APinned and (TComponent(FForm) = FRoot) then
+    NoteFormSize(FForm.ClientWidth, FForm.ClientHeight);
 end;
 
 function TFormDesigner.MoveTile(AComponent: TComponent; X, Y: Integer): Boolean;
@@ -4587,11 +4733,15 @@ var
 begin
   // Only the client size is tracked: it is a stored property, while the
   // embedded form's screen position is presentation only.
-  if not FTrackGeometry then
+  // Size messages inside a monitor DPI change are not edits; PinDesignPPI
+  // compares the client size once the change is over.
+  if not FTrackGeometry or (FForm = nil) or
+    (csDesignInstance in FForm.ComponentState) then
     Exit;
   Size := Point(AWidth, AHeight);
   if Size = FLastClientSize then
     Exit;
+  StoreRootClientSize(Size.X <> FLastClientSize.X, Size.Y <> FLastClientSize.Y);
   FLastClientSize := Size;
   FSizeGestureChanged := True;
   Modified;
