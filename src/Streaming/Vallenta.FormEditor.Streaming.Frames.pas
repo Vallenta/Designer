@@ -79,6 +79,9 @@ type
     function IsInstance(AComponent: TComponent): Boolean;
     // Declared class of a live instance; empty for any other component.
     function DeclaredClassOf(AInstance: TComponent): string;
+    // Untouched instance of the same frame, the diff base a save compares
+    // AInstance with; nil for any component that is no live instance.
+    function UntouchedOf(AInstance: TComponent): TComponent;
     // Component name and declared class of every live instance, in no defined
     // order. The writer emits the TFrame stub's class name, which
     // RestoreDeclaredClasses overwrites with these.
@@ -264,15 +267,22 @@ begin
   end;
 end;
 
+function TFrameInstances.UntouchedOf(AInstance: TComponent): TComponent;
+var
+  DeclaredClass: string;
+begin
+  if not FInstances.TryGetValue(AInstance, DeclaredClass) or
+     not FPristine.TryGetValue(DeclaredClass, Result) then
+    Result := nil;
+end;
+
 procedure TFrameInstances.FindAncestor(Writer: TWriter; Component: TComponent;
   const Name: string; var Ancestor: TComponent; var AncestorRoot: TComponent);
 var
-  DeclaredClass: string;
   Pristine: TComponent;
 begin
-  if not FInstances.TryGetValue(Component, DeclaredClass) then
-    Exit;
-  if not FPristine.TryGetValue(DeclaredClass, Pristine) then
+  Pristine := UntouchedOf(Component);
+  if Pristine = nil then
     Exit;
   Ancestor := Pristine;
   // TWriter collects the ancestor's children with AncestorRoot as the owner

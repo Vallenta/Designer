@@ -186,7 +186,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Core.ComponentRegistry` | The built-in component classes and their palette groups in one declarative table, gated by `BuiltInClassesActive` and currently off while the design packages register those classes themselves, plus the entries loaded packages contributed. It sits in `Core` because the loader and the package host read it as well as the palette |
 | `Core.SingleInstance` | The single-instance claim and the core's IPC: the named mutex, the pipe served beside it, the handover encode and decode, the session envelope, the command/event/field constant block that is the wire's single source of truth, the session server with its outbound queue, one thread per connection, and the client that routes a file into a running core |
 | `Core.Sessions` | `TSessionRegistry` and `TDesignSession`: which clients are attached, which session a document's events belong to (opener first, else closest workspace, latest attach between equals), the requests this core sent and still awaits, and `EvaluateOrphan`, the rule an unused core ends itself by |
-| `Core.Coupling` | `ICodeCoupling` and `TDocumentCoupling`: the per-document source coupling. Field emission at a settle point, the ledger resume that re-sends fields and the history's handlers at each reattach, `listMethods`, `ensureEventHandler`, `gotoHandler` and `renameComponent`, the event signature read from RTTI, the foreground grant, and `TRenameRegister` |
+| `Core.Coupling` | `ICodeCoupling` and `TDocumentCoupling`: the per-document source coupling. Field emission at a settle point, the ledger resume that re-sends fields and the history's handlers at each reattach, `listMethods`, `ensureEventHandler`, `gotoHandler` and `renameComponent`, the event signature read from RTTI, the foreground grant, and `TRenameRegister`. Also `TWrittenHandler`, one event assignment as answered to `listHandlers` |
 | `Core.FieldLedger` | The diff between the fields a document designs and the fields its unit has been told about. Entries move only on acknowledgement, so an unconfirmed change is reported again |
 | `Core.Recovery` | The recovery journal: one folder per designer process, a lock file held open for its lifetime, a copy and a note per document, and the discovery that distinguishes an ended session from a running one |
 | `Core.RaisedDialogs` | A bracket during which every dialog box activated on the calling thread is made topmost, without taking the focus, and reported once. The document window reads each document inside such a bracket |
@@ -232,7 +232,7 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 
 | Unit | Contents |
 |---|---|
-| `Surface.FormDesigner` | `TFormDesigner`: selection, input state machine, background painting, placement, dirty tracking, notifications, the save and close flow, z-order restacking, the read-only guard, the hosted designer the document holds, and the settled image. `WriteTo` writes the document to any path, which is what the journal writes through |
+| `Surface.FormDesigner` | `TFormDesigner`: selection, input state machine, background painting, placement, dirty tracking, notifications, the save and close flow, z-order restacking, the read-only guard, the hosted designer the document holds, and the settled image. `WriteTo` writes the document to any path, which is what the journal writes through. `WrittenHandlers` and `ClearHandlers` list and remove the event assignments in the document's own file |
 | `Surface.Handles` | `THandleSet`, `TDragFrame` and `TGuideLines`: grab handles, the drag frame, which also draws the thinner outlines of the other members of a group being moved and the hover outline, and the alignment guide lines. All are child windows with a nil `Owner`, and all are moved to the end of the tab list before the document is streamed |
 | `Surface.Guides` | `AlignmentGuides` and `PullToGuides`: the segments joining a rectangle to the neighbours sharing one of its edges, and the offset that snaps an edge onto the nearest neighbour edge within reach. Pure functions over rectangles |
 | `Surface.Hover` | `THoverFeedback`: the outline around the component under the mouse and the hint naming it, timed by the application's hint pauses. Which component that is, and whether it is outlined, is decided by the designer |
@@ -278,7 +278,8 @@ is implicitly in scope. Every `uses` clause therefore names units in full.
 | `Tests.RoundTrip` | The fixture matrix, case for case |
 | `Tests.ExplicitBounds` | The explicit bounds of a loaded control through a window recreated after the load, and of a pasted control, a control placed from the palette and a control a package creates through a recreated window; a window resized from outside taking its new size as explicit; Remove Explicit Bounds on Save over a form, a frame instance and an inherited form, leaving out every explicit bounds line and nothing else; an `inherited` block it empties left out whole; a save writing them without it and the recovery copy writing them under it; and the store the choice is kept in, under a `Tests` subkey |
 | `Tests.SingleInstance` | The claim taken and released, a route that finds nothing, a file routed in, a file already open answered as focused, a refusal in the core's own wording, a non-ASCII path, and seven malformed requests each asserting its own reason |
-| `Tests.Protocol` | The session protocol over a real pipe: envelope, sessions beside the handover, event routing by opener and workspace, the coupling's settle and resume emission, the created-handler marks through undo and redo, the other handlers of its component named in a handler request over a loaded form, and the rename requests with their answers |
+| `Tests.Protocol` | The session protocol over a real pipe: envelope, sessions beside the handover, event routing by opener and workspace, the coupling's settle and resume emission, the created-handler marks through undo and redo, the other handlers of its component named in a handler request over a loaded form, and the rename requests with their answers; also the listing and removal of handlers requested by a session, over a loaded form |
+| `Tests.Handlers` | `WrittenHandlers` and `ClearHandlers` over loaded forms: a handler of the base form or of the frame's file left out of the list, the saved file after a removal, a handler shared by two components, an override inside a frame and in a descendant form, one undo step for several methods, no created-handler mark left for a resume, and the refusal of a read-only document |
 | `Tests.Coupling` | The rename rules against a real document with a stub editor at the far end: refusals before sending, the register, the answers and their application |
 | `Tests.FieldDiff` | The field ledger: baseline, adds and removes, acknowledgement, resume |
 | `Tests.Rename` | The designer's half of a rename end to end, including the class name that follows a root rename on the editor's answer |
@@ -520,7 +521,7 @@ resolved against.
 **`ProtocolVersion` is `0` and stays there.** The session scope added no message
 to the handover and changed none of its shapes; it added a second scope beside
 it on connections that ask for one, correlated by message id. `SessionProtocol`
-is the version of the session scope and is at `3`.
+is the version of the session scope and is at `4`.
 
 **Threading.** One thread accepts, each connection is served on a thread of its
 own, and every request is marshalled to the main thread before anything touches
@@ -553,7 +554,7 @@ source edits.
 
 | Direction | Messages |
 |---|---|
-| Client to core | `attach`, `open`, `focus`, `close`, `reloadFromDisk` |
+| Client to core | `attach`, `open`, `focus`, `close`, `reloadFromDisk`, `listHandlers`, `clearHandlers` |
 | Core to client | `addFormField`, `removeFormField`, `ensureEventHandler`, `removeEventHandler`, `gotoHandler`, `renameComponent`, `listMethods` |
 | Core events | `opened`, `dirtyChanged`, `saved`, `closed` |
 
@@ -578,6 +579,21 @@ carries `componentHandlers`, the handlers wired to the other events of the
 component named in it, read from the event map when the request is sent. The
 editor declares the new handler beside them, so the handlers of one component
 stay together in the unit. The field is left out when the list is empty.
+
+**The handlers of a document are listed and removed on the editor's request.**
+`listHandlers` answers the class of the document and one entry with component,
+event and method for each assignment to an event property of a component in the
+document's own file (`TFormDesigner.WrittenHandlers`). The events of collection
+items and of components preserved as text are not listed. An assignment counts
+as written when it differs from the value in the ancestor form or in the
+untouched frame instance, the same comparison a save makes, so an unchanged
+handler of a base form is not in the answer. `clearHandlers` removes the named methods from these assignments
+by setting each event to that base value, so the line leaves the file and a
+handler of the base form becomes effective. The removal is one undo step and
+leaves the document unsaved. The created-handler marks of a removed method are
+dropped from the undo history (`TUndoStack.ForgetCreatedHandler`); a resume
+would otherwise declare the method in the unit. Which methods the unit declares
+is determined by the editor, which reads the unit.
 
 **The field ledger makes the coupling self-healing** (`Core.FieldLedger`). It
 holds the acknowledged field set of one document and diffs it against the
@@ -1281,6 +1297,10 @@ Preservation therefore needs a non-nil marker.
 - `TEventNameMap` interns names. A marker's data pointer is the **1-based index**
   into the name list, so the same handler on two components yields the same
   marker.
+- Two names never share a code address. A save compares an event with the same
+  event of the ancestor form or the untouched frame instance by the code address
+  alone, so a shared address would leave a handler replacing an inherited one
+  out of the file.
 - A marker's code address is a thunk emitted for the event's own method type. A
   design-mode component may call its events, and under the Win32 register
   calling convention the callee pops the stack parameters, so a thunk of the
@@ -1288,6 +1308,11 @@ Preservation therefore needs a non-nil marker.
   any other target fails deliberately.
 - `TDesignReader` overrides method resolution to hand out markers and logs each
   one.
+- The event type of a marker is read from the component whose properties are
+  being read. `TDesignReader` records that component for an `object` block when
+  its name is set, and for an `inherited` block, whose component exists already,
+  when it is looked up. Recording it only for new components would resolve the
+  events of an `inherited` block against another component and lose them.
 - On save the writer's method-name callback maps the marker back to the interned
   name. It is consulted before any other name lookup and also decides that the
   property is worth writing at all.
@@ -2644,6 +2669,7 @@ ordering.
 | `frame_sniffed.dfm` | A frame root with no companion, so classification falls to the property sniff |
 | `frame_child.dfm` | The frame `frame_host.dfm` uses; a frame root in its own right, so it round-trips on its own as well |
 | `frame_host.dfm` | A form holding a frame instance with two overridden children — the block stays `inline`, the overrides stay `inherited`, and the frame's own contents stay out of the host's file |
+| `frame_overrides.dfm` | A form holding an instance of the frame in `frame_child.dfm`, with event handlers and an unread property on components inside the frame |
 | `frame_missing.dfm` | A frame instance whose class no file beside the document declares; it degrades to being kept verbatim rather than refusing the load |
 | `frame_outer.dfm` | A frame that uses a frame of its own; as a document it loads and round-trips, and the inner block shows the diff working |
 | `frame_nesting.dfm` | The same file used *as* a frame, which is refused and kept verbatim instead |
@@ -2655,6 +2681,7 @@ ordering.
 | `vfi_base.dfm` | The form the other two are built on; an ordinary form in its own right |
 | `vfi_child.dfm` | A form built on it — an override on an inherited component and one component of its own; what it did not change is not in its file |
 | `vfi_grand.dfm` | A third level, which is what shows the chain followed more than one step and the files streamed base-most first |
+| `vfi_overrides.dfm` | A form built on `vfi_base.dfm` with event handlers and an unread property on inherited components, and an inherited component with a handler as its only change |
 | `inherited_form.dfm` | A form built on another with nothing to identify which; refused, naming what is missing |
 | `pica_components.dfm` | Two classes out of a runtime package beside a built-in button, with an event assignment and properties the package declares. Run both ways: with the package it streams and round-trips, without it the two blocks are unknown classes kept verbatim, and the button keeps the tab slot the stand-ins hold for it |
 | `teechart_form.dfm` | A class out of a *design* package — one that arrives with a dependency chain, registers editors it cannot install here, and ships real icons — beside a built-in button. Run both ways in the same manner |

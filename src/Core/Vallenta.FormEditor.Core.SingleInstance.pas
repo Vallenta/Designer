@@ -29,8 +29,9 @@ const
   ProtocolVersion = 0;
   // Version field of every session line, and the protocol reported in the
   // attach answer. Version 2 added the optional searchPath field on open,
-  // version 3 the optional componentHandlers field on ensureEventHandler.
-  SessionProtocol = 3;
+  // version 3 the optional componentHandlers field on ensureEventHandler,
+  // version 4 the listHandlers and clearHandlers commands.
+  SessionProtocol = 4;
 
   // Wire command names.
   OpenCommand = 'open';
@@ -38,6 +39,8 @@ const
   FocusCommand = 'focus';
   CloseCommand = 'close';
   ReloadCommand = 'reloadFromDisk';
+  ListHandlersCommand = 'listHandlers';
+  ClearHandlersCommand = 'clearHandlers';
   AddFieldCommand = 'addFormField';
   RemoveFieldCommand = 'removeFormField';
   EnsureHandlerCommand = 'ensureEventHandler';
@@ -84,6 +87,12 @@ const
   EventPropertyField = 'event';
   MethodField = 'method';
   MethodsField = 'methods';
+  // Event assignments answered to listHandlers, each an object with the
+  // component, event and method fields.
+  HandlersField = 'handlers';
+  // Methods clearHandlers removed from the form; a requested method absent
+  // here was wired to no event of the form's own file.
+  ClearedField = 'cleared';
   // Set on a request the editor is to serve without raising its UI; sent on
   // a replayed handler request.
   QuietField = 'quiet';
@@ -1248,14 +1257,27 @@ begin
     Result := True;
 end;
 
+function NeedsFileAndMethods(AMessage: TWireMessage;
+  out AReason: string): Boolean;
+begin
+  Result := NeedsFile(AMessage, AReason);
+  if Result and (Length(AMessage.ListOf(MethodsField)) = 0) then
+  begin
+    AReason := 'the request named no methods';
+    Result := False;
+  end;
+end;
+
 // Commands accepted from a peer, with the scope each is served on. A name
 // outside the table, or one out of scope, is answered as an unknown command.
 const
-  Commands: array [0 .. 3] of TCommandEntry = (
+  Commands: array [0 .. 5] of TCommandEntry = (
     (Name: OpenCommand; Scope: csBoth; Check: NeedsFile),
     (Name: FocusCommand; Scope: csSession; Check: NeedsFile),
     (Name: CloseCommand; Scope: csSession; Check: NeedsFile),
-    (Name: ReloadCommand; Scope: csSession; Check: NeedsFile));
+    (Name: ReloadCommand; Scope: csSession; Check: NeedsFile),
+    (Name: ListHandlersCommand; Scope: csSession; Check: NeedsFile),
+    (Name: ClearHandlersCommand; Scope: csSession; Check: NeedsFileAndMethods));
 
 function FindCommand(const AName: string; ASession: Boolean;
   out AEntry: TCommandEntry): Boolean;

@@ -150,6 +150,9 @@ type
     // Replaces the handler method name AOldName with ANewName on both lists,
     // matched case-insensitively.
     procedure RenameCreatedHandler(const AOldName, ANewName: string);
+    // Removes the handler named AMethod from every step on both lists, matched
+    // case-insensitively. No undo, redo or resume then asks the editor for it.
+    procedure ForgetCreatedHandler(const AMethod: string);
     // Captures the current document state; required for Push, Undo and Redo.
     property OnCapture: TSnapshotEvent read FOnCapture write FOnCapture;
     // Applies a snapshot to the document; without it Undo and Redo only move
@@ -307,6 +310,24 @@ procedure TUndoStack.RenameCreatedHandler(const AOldName, ANewName: string);
       for I := 0 to High(Entry.FHandlers) do
         if SameText(Entry.FHandlers[I].Method, AOldName) then
           Entry.FHandlers[I].Method := ANewName;
+  end;
+
+begin
+  Sweep(FUndo);
+  Sweep(FRedo);
+end;
+
+procedure TUndoStack.ForgetCreatedHandler(const AMethod: string);
+
+  procedure Sweep(AList: TObjectList<TDocumentSnapshot>);
+  var
+    Entry: TDocumentSnapshot;
+    I: Integer;
+  begin
+    for Entry in AList do
+      for I := High(Entry.FHandlers) downto 0 do
+        if SameText(Entry.FHandlers[I].Method, AMethod) then
+          Delete(Entry.FHandlers, I, 1);
   end;
 
 begin

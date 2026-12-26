@@ -71,6 +71,11 @@ type
     function SessionFocus(const AFileName: string; out AReason: string): Boolean;
     function SessionClose(const AFileName: string; out AReason: string): Boolean;
     function SessionReload(const AFileName: string; out AReason: string): Boolean;
+    function SessionListHandlers(const AFileName: string;
+      var AFields: TWireFields; out AReason: string): Boolean;
+    function SessionClearHandlers(const AFileName: string;
+      const AMethods: TArray<string>; var AFields: TWireFields;
+      out AReason: string): Boolean;
     procedure SessionTick(Sender: TObject);
     procedure OrphanTick;
     procedure RefreshCoupling;
@@ -159,6 +164,7 @@ uses
   Vallenta.FormEditor.Streaming.Loader,
   Vallenta.FormEditor.Streaming.RootClassifier,
   Vallenta.FormEditor.DesignTime.Environment,
+  Vallenta.FormEditor.Core.Coupling,
   Vallenta.FormEditor.Core.Settings,
   Vallenta.FormEditor.Packages.Host,
   Vallenta.FormEditor.Shell.Styles;
@@ -795,6 +801,11 @@ begin
     Result := SessionClose(FullName, AReason)
   else if SameText(ACommand, ReloadCommand) then
     Result := SessionReload(FullName, AReason)
+  else if SameText(ACommand, ListHandlersCommand) then
+    Result := SessionListHandlers(FullName, AFields, AReason)
+  else if SameText(ACommand, ClearHandlersCommand) then
+    Result := SessionClearHandlers(FullName, AMessage.ListOf(MethodsField),
+      AFields, AReason)
   else
   begin
     AReason := Format('the designer has no handler for "%s"', [ACommand]);
@@ -885,6 +896,42 @@ begin
   Result := Window.FileName <> '';
   if not Result then
     AReason := 'the file could not be loaded - see the designer''s messages';
+end;
+
+function TDesignerCore.SessionListHandlers(const AFileName: string;
+  var AFields: TWireFields; out AReason: string): Boolean;
+var
+  Window: TMainDesignerForm;
+begin
+  Window := WindowHolding(AFileName);
+  Result := (Window <> nil) and (Window.Designer <> nil);
+  if not Result then
+  begin
+    AReason := 'not open';
+    Exit;
+  end;
+  AFields := [WireText(ClassField, Window.RootClassName),
+    WireStructure(HandlersField,
+      WrittenHandlersJson(Window.Designer.WrittenHandlers))];
+end;
+
+function TDesignerCore.SessionClearHandlers(const AFileName: string;
+  const AMethods: TArray<string>; var AFields: TWireFields;
+  out AReason: string): Boolean;
+var
+  Window: TMainDesignerForm;
+  Cleared: TArray<string>;
+begin
+  Window := WindowHolding(AFileName);
+  if (Window = nil) or (Window.Designer = nil) then
+  begin
+    AReason := 'not open';
+    Exit(False);
+  end;
+  Cleared := Window.ClearHandlers(AMethods, AReason);
+  Result := AReason = '';
+  if Result then
+    AFields := [WireStructure(ClearedField, NamesJson(Cleared))];
 end;
 
 procedure TDesignerCore.SessionTick(Sender: TObject);

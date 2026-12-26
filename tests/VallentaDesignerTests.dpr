@@ -61,6 +61,7 @@ uses
   Vallenta.FormEditor.Tests.Dialogs in 'Vallenta.FormEditor.Tests.Dialogs.pas',
   Vallenta.FormEditor.Tests.Zones in 'Vallenta.FormEditor.Tests.Zones.pas',
   Vallenta.FormEditor.Tests.Delete in 'Vallenta.FormEditor.Tests.Delete.pas',
+  Vallenta.FormEditor.Tests.Handlers in 'Vallenta.FormEditor.Tests.Handlers.pas',
   Vallenta.FormEditor.Tests.Hover in 'Vallenta.FormEditor.Tests.Hover.pas',
   Vallenta.FormEditor.Tests.DragOutlines in 'Vallenta.FormEditor.Tests.DragOutlines.pas',
   Vallenta.FormEditor.Tests.Marquee in 'Vallenta.FormEditor.Tests.Marquee.pas',

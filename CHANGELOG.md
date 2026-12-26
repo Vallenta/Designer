@@ -2,6 +2,15 @@
 
 All notable changes to **Vallenta Designer** will be documented in this file. Versions follow the file version the executable reports in its version information.
 
+## [0.8.6]
+
+### Added
+- **Event handlers, deleting a handler from the unit** - after the unit is saved in Vallenta Studio with Ctrl+S, *Remove* in a notification clears the events of the form assigned to a deleted method, as one step of Undo.
+
+### Fixed
+- **Event handlers, a component of a base form or a frame** - a handler assigned to an event of a component inherited from a base form or contained in a frame is kept when the form is opened and saved.
+
+
 ## [0.8.5] - 2026-12-20
 
 ### Added

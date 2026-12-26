@@ -6,7 +6,7 @@
 
 unit Vallenta.FormEditor.Tests.Protocol;
 
-// Covers the session protocol on the core pipe: attach, the four session
+// Covers the session protocol on the core pipe: attach, the six session
 // commands, event routing to sessions, requests the core sends, and the
 // field coupling and renames carried on it. The fixture supplies the core
 // handlers, so the cases measure the wire alone: the fields a request
@@ -78,7 +78,7 @@ type
       out AReason: string): TOpenOutcome;
     function CoreAttach(const ADetails: TAttachDetails;
       const AOutbox: ISessionOutbox; out AReason: string): Integer;
-    // Stands in for the shell's handler of the four session commands: it
+    // Stands in for the shell's handler of the six session commands: it
     // records what was served and refuses focus, close and reload in the
     // wordings Vallenta.FormEditor.Shell.Core uses.
     function CoreRequest(ASession: Integer; const ACommand: string;
@@ -192,6 +192,12 @@ type
     procedure ACloseTheUserCancelledIsRefusedInThoseWords;
     [Test]
     procedure ADirtyDocumentIsNotReloadedFromDisk;
+    [Test]
+    procedure TheHandlersOfADocumentAreListedForItsEditor;
+    [Test]
+    procedure TheRemovalOfHandlersReachesTheDocumentWithItsMethods;
+    [Test]
+    procedure ARemovalNamingNoMethodsNeverReachesTheDocument;
     [Test]
     procedure ThePipeNameIsTheOneTheExtensionAlsoDerives;
     [Test]
@@ -563,6 +569,7 @@ function TProtocolTests.CoreRequest(ASession: Integer; const ACommand: string;
   out AReason: string): Boolean;
 var
   Wanted: string;
+  Handler: TWrittenHandler;
 begin
   AReason := '';
   Wanted := AMessage.TextOf(FileField);
@@ -593,7 +600,18 @@ begin
     Result := not SameText(Wanted, FDirtyDocument);
     if not Result then
       AReason := 'the document has unsaved changes';
-  end;
+  end
+  else if SameText(ACommand, ListHandlersCommand) then
+  begin
+    Handler.Component := 'MyPanel';
+    Handler.Event := 'OnClick';
+    Handler.Method := 'MyPanelClick';
+    AFields := [WireText(ClassField, 'TForm1'),
+      WireStructure(HandlersField, WrittenHandlersJson([Handler]))];
+  end
+  else if SameText(ACommand, ClearHandlersCommand) then
+    AFields := [WireStructure(ClearedField,
+      NamesJson(AMessage.ListOf(MethodsField)))];
 end;
 
 procedure TProtocolTests.CoreAnswered(ASession: Integer;
@@ -1617,6 +1635,90 @@ begin
           'the designer never drops edits because it was asked to');
         Assert.AreEqual('the document has unsaved changes',
           Answer.TextOf(ErrorField), 'and says which of its rules that is');
+      finally
+        Answer.Free;
+      end;
+    end);
+end;
+
+procedure TProtocolTests.TheHandlersOfADocumentAreListedForItsEditor;
+begin
+  Listening(
+    procedure
+    var
+      Client: TSessionClient;
+      Answer: TWireMessage;
+    begin
+      Client := Attached([WorkA]);
+      Client.Send('{"v":1,"id":15,"cmd":"listHandlers",' +
+        '"file":"C:\\WorkA\\Unit1.dfm"}');
+      Answer := AwaitAnswer(Client, 15);
+      try
+        Assert.IsNotNull(Answer, 'the list was never answered');
+        Assert.IsTrue(Answer.FlagOf(OkField),
+          'the core does not list the handlers of a document: ' +
+          Answer.TextOf(ErrorField));
+        Assert.AreEqual('TForm1', Answer.TextOf(ClassField),
+          'the answer names the class whose unit declares the methods');
+        Assert.AreEqual<Integer>(1, FServed.Count,
+          'the request never reached the document');
+        Assert.AreEqual(Format('%d %s C:\WorkA\Unit1.dfm',
+          [FAttached[0], ListHandlersCommand]), FServed[0],
+          'the command reached the core on its own session, naming its file');
+      finally
+        Answer.Free;
+      end;
+      Assert.Contains(string.Join(#10, Client.Received),
+        '"handlers":[{"component":"MyPanel","event":"OnClick",' +
+        '"method":"MyPanelClick"}]',
+        'the answer does not carry the event assignments as objects');
+    end);
+end;
+
+procedure TProtocolTests.TheRemovalOfHandlersReachesTheDocumentWithItsMethods;
+begin
+  Listening(
+    procedure
+    var
+      Client: TSessionClient;
+      Answer: TWireMessage;
+    begin
+      Client := Attached([WorkA]);
+      Client.Send('{"v":1,"id":16,"cmd":"clearHandlers",' +
+        '"file":"C:\\WorkA\\Unit1.dfm",' +
+        '"methods":["MyPanelClick","MyEditChange"]}');
+      Answer := AwaitAnswer(Client, 16);
+      try
+        Assert.IsNotNull(Answer, 'the removal was never answered');
+        Assert.IsTrue(Answer.FlagOf(OkField), Answer.TextOf(ErrorField));
+        Assert.AreEqual('MyPanelClick MyEditChange',
+          string.Join(' ', Answer.ListOf(ClearedField)),
+          'the methods of the request and of the answer are not the same');
+      finally
+        Answer.Free;
+      end;
+    end);
+end;
+
+procedure TProtocolTests.ARemovalNamingNoMethodsNeverReachesTheDocument;
+begin
+  Listening(
+    procedure
+    var
+      Client: TSessionClient;
+      Answer: TWireMessage;
+    begin
+      Client := Attached([WorkA]);
+      Client.Send('{"v":1,"id":17,"cmd":"clearHandlers",' +
+        '"file":"C:\\WorkA\\Unit1.dfm","methods":[]}');
+      Answer := AwaitAnswer(Client, 17);
+      try
+        Assert.IsNotNull(Answer, 'the removal was never answered');
+        Assert.IsFalse(Answer.FlagOf(OkField), 'nothing was named to remove');
+        Assert.AreEqual('the request named no methods',
+          Answer.TextOf(ErrorField));
+        Assert.AreEqual<Integer>(0, FServed.Count,
+          'an unreadable request reached the document');
       finally
         Answer.Free;
       end;

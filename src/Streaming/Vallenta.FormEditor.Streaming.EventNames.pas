@@ -27,9 +27,10 @@ uses
   Vallenta.FormEditor.Core.Log;
 
 type
-  // Interns DFM event handler names, matched case-sensitively. A marker's
-  // Data identifies the name and its Code the event type, so one handler on
-  // two components of the same event type yields the same marker.
+  // Interns DFM event handler names, matched case-sensitively. One handler on
+  // two components of the same event type yields the same marker. Two names
+  // never share a Code: a save compares an event with its ancestor by Code
+  // alone and would leave out a handler replacing the inherited one.
   TEventNameMap = class
   private
     FNames: TStringList;
@@ -82,16 +83,21 @@ type
     FEventMap: TEventNameMap;
     FLog: TDesignLog;
     FOnHandlerName: TReadHandlerName;
-    // Component whose properties are being read; nil while the root's own
-    // properties are read. TReader calls SetName only for the components read
-    // inside the root.
+    // Component whose properties are being read, and its name in the stream;
+    // nil and empty while the root's own properties are read.
     FInstance: TComponent;
+    FComponentName: string;
     function EventTypeFor(AInstance: TPersistent; const AName: string;
       ADepth: Integer): PTypeInfo;
   protected
     // Records the component whose properties follow, which
-    // FindMethodInstance searches for the event type.
+    // FindMethodInstance searches for the event type. Called for the
+    // components created by the reader only.
     procedure SetName(Component: TComponent; var Name: string); override;
+    // Counterpart of SetName for an "inherited" block, whose component exists
+    // already.
+    function FindAncestorComponent(const Name: string;
+      ComponentClass: TPersistentClass): TComponent; override;
   public
     // Interns the handler name as a marker for the event type of PropName;
     // reports a reader error and answers a nil method when that type is not
@@ -100,6 +106,9 @@ type
     // Republishes TReader's protected PropName: the property whose value is
     // being read, for an error handler to name it.
     property PropName;
+    // Name of the component whose properties are being read, as the stream
+    // holds it; empty for the root.
+    property ComponentName: string read FComponentName;
     // Map every event name is interned in; must be assigned before reading.
     property EventMap: TEventNameMap read FEventMap write FEventMap;
     // Optional log target; nil disables the per-handler log lines.
@@ -140,8 +149,13 @@ const
   ThunkSlotSize = 16;
   ThunkPageSize = 4096;
 
+type
+  // Event type and index of the name in its map. The maps share the thunks,
+  // as the Codes have to differ only within one map.
+  TThunkKey = TPair<PTypeInfo, Integer>;
+
 var
-  Thunks: TDictionary<PTypeInfo, Pointer> = nil;
+  Thunks: TDictionary<TThunkKey, Pointer> = nil;
   ThunkPages: TList<Pointer> = nil;
   ThunkPageUsed: Integer = 0;
   Anchors: TObjectList<TObject> = nil;
@@ -302,13 +316,16 @@ begin
   FlushInstructionCache(GetCurrentProcess, Result, ThunkSlotSize);
 end;
 
-function ThunkFor(AEventType: PTypeInfo): Pointer;
+function ThunkFor(AEventType: PTypeInfo; ANameIndex: Integer): Pointer;
+var
+  Key: TThunkKey;
 begin
-  if not Thunks.TryGetValue(AEventType, Result) then
+  Key := TThunkKey.Create(AEventType, ANameIndex);
+  if not Thunks.TryGetValue(Key, Result) then
   begin
     Result := EmitThunk(ShapeFor(
       Context.GetType(AEventType) as TRttiMethodType));
-    Thunks.Add(AEventType, Result);
+    Thunks.Add(Key, Result);
   end;
 end;
 
@@ -379,7 +396,7 @@ begin
   Index := FNames.IndexOf(AName);
   if Index < 0 then
     Index := FNames.Add(AName);
-  Result.Code := ThunkFor(AEventType);
+  Result.Code := ThunkFor(AEventType, Index);
   Result.Data := AnchorFor(Index);
 end;
 
@@ -428,7 +445,16 @@ begin
   // Properties precede nested components in every block, so the component
   // named last is the one whose properties are being read.
   FInstance := Component;
+  FComponentName := Name;
   inherited SetName(Component, Name);
+end;
+
+function TDesignReader.FindAncestorComponent(const Name: string;
+  ComponentClass: TPersistentClass): TComponent;
+begin
+  Result := inherited FindAncestorComponent(Name, ComponentClass);
+  FInstance := Result;
+  FComponentName := Name;
 end;
 
 function TDesignReader.EventTypeFor(AInstance: TPersistent; const AName: string;
@@ -506,7 +532,7 @@ begin
 end;
 
 initialization
-  Thunks := TDictionary<PTypeInfo, Pointer>.Create;
+  Thunks := TDictionary<TThunkKey, Pointer>.Create;
   ThunkPages := TList<Pointer>.Create;
   Anchors := TObjectList<TObject>.Create(True);
   Context := TRttiContext.Create;

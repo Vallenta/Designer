@@ -116,6 +116,15 @@ type
   // Answers whether a rename for AName is still pending at the window.
   TRenameStateQuery = function(const AName: string): Boolean of object;
 
+  // One event assignment of a live component that a save writes. Base is the
+  // value of the same event in the ancestor form or in the frame's own file,
+  // nil without one; an event set to Base is not written.
+  TWrittenEvent = record
+    Component: TComponent;
+    Wired: TWiredEvent;
+    Base: TMethod;
+  end;
+
   // Designer for one document: implements IDesignerHook on the hook host and
   // holds the selection, the editing gestures, undo recording and the save
   // flow. IDesignerNotify is implemented as well because FindRootDesigner
@@ -230,6 +239,12 @@ type
     procedure NotifyCommands;
     procedure SinkChrome;
     procedure WriteDocument(const APath: string; AOptions: TSaveOptions);
+    // Component a save compares AComponent with, from the ancestor form or
+    // from the frame's own file; nil when neither contains it.
+    function SaveBaseOf(AComponent: TComponent): TComponent;
+    procedure CollectWritten(AComponent: TComponent;
+      var AEvents: TArray<TWrittenEvent>);
+    function WrittenEvents: TArray<TWrittenEvent>;
     procedure DeletePlaceholder(APiece: TPreservedPiece);
     procedure DropPreservedIn(AComponent: TComponent);
     procedure ForgetFramesIn(AComponent: TComponent);
@@ -389,6 +404,15 @@ type
     // Handlers wired to the events of the component named AComponent, each
     // once, the root included; empty for a name not owned by the root.
     function ComponentHandlers(const AComponent: string): TArray<string>;
+    // Event assignments written into this document's own file by a save,
+    // components inside a frame included. Handlers unchanged from the ancestor
+    // form or the frame's file and handlers in preserved text are left out.
+    function WrittenHandlers: TArray<TWrittenHandler>;
+    // Removes the methods in AMethods from every event in WrittenHandlers, as
+    // one undo step, and returns the removed ones; matched case-insensitively.
+    // AReason is set for a refusal only, which changes nothing.
+    function ClearHandlers(const AMethods: TArray<string>;
+      out AReason: string): TArray<string>;
     // True when an editor session is attached to the unit beside this
     // document; answered through OnCouplingQuery.
     function CodeCouplingAvailable: Boolean;
@@ -894,6 +918,105 @@ begin
   for Wired in WiredEvents(Component, FEventMap.NameFor) do
     if IndexText(Wired.Handler, Result) < 0 then
       Result := Result + [Wired.Handler];
+end;
+
+function TFormDesigner.SaveBaseOf(AComponent: TComponent): TComponent;
+begin
+  if AComponent = nil then
+    Exit(nil);
+  if AComponent = FRoot then
+    Exit(FAncestor.Root);
+  if (FFrames <> nil) and FFrames.IsInstance(AComponent) then
+    Exit(FFrames.UntouchedOf(AComponent));
+  Result := SaveBaseOf(AComponent.Owner);
+  if Result <> nil then
+    Result := Result.FindComponent(AComponent.Name);
+end;
+
+procedure TFormDesigner.CollectWritten(AComponent: TComponent;
+  var AEvents: TArray<TWrittenEvent>);
+var
+  Base: TComponent;
+  Wired: TWiredEvent;
+  Written: TWrittenEvent;
+  I: Integer;
+begin
+  Base := SaveBaseOf(AComponent);
+  for Wired in WiredEvents(AComponent, FEventMap.NameFor) do
+  begin
+    Written.Component := AComponent;
+    Written.Wired := Wired;
+    Written.Base := Default(TMethod);
+    if (Base <> nil) and
+       (GetPropInfo(Base, Wired.Event, [tkMethod]) <> nil) then
+      Written.Base := GetMethodProp(Base, Wired.Event);
+    if Written.Base <> GetMethodProp(AComponent, Wired.Event) then
+      AEvents := AEvents + [Written];
+  end;
+  if (AComponent = FRoot) or (csInline in AComponent.ComponentState) then
+    for I := 0 to AComponent.ComponentCount - 1 do
+      CollectWritten(AComponent.Components[I], AEvents);
+end;
+
+function TFormDesigner.WrittenEvents: TArray<TWrittenEvent>;
+begin
+  Result := nil;
+  if FEventMap <> nil then
+    CollectWritten(FRoot, Result);
+end;
+
+function TFormDesigner.WrittenHandlers: TArray<TWrittenHandler>;
+var
+  Written: TWrittenEvent;
+  Handler: TWrittenHandler;
+begin
+  Result := nil;
+  for Written in WrittenEvents do
+  begin
+    Handler.Component := Written.Component.Name;
+    Handler.Event := Written.Wired.Event;
+    Handler.Method := Written.Wired.Handler;
+    Result := Result + [Handler];
+  end;
+end;
+
+function TFormDesigner.ClearHandlers(const AMethods: TArray<string>;
+  out AReason: string): TArray<string>;
+var
+  Written: TWrittenEvent;
+  Doomed: TArray<TWrittenEvent>;
+  Method: string;
+begin
+  Result := nil;
+  AReason := '';
+  if FGuarded then
+    AReason := 'the document is read-only because references stayed unresolved'
+  else if GestureInFlight then
+    AReason := 'a mouse gesture is in progress on the form';
+  if AReason <> '' then
+    Exit;
+  Doomed := nil;
+  for Written in WrittenEvents do
+    if IndexText(Written.Wired.Handler, AMethods) >= 0 then
+      Doomed := Doomed + [Written];
+  if Length(Doomed) = 0 then
+    Exit;
+  PushUndo(uoProperty);
+  for Written in Doomed do
+  begin
+    SetMethodProp(Written.Component, Written.Wired.Event, Written.Base);
+    if IndexText(Written.Wired.Handler, Result) < 0 then
+      Result := Result + [Written.Wired.Handler];
+    if FLog <> nil then
+      FLog.AddFmt(lsInfo, 'removed the handler %s from %s.%s',
+        [Written.Wired.Handler, Written.Component.Name, Written.Wired.Event]);
+  end;
+  // A mark left in the history makes the next resume create the method in the
+  // unit again.
+  if FUndoStack <> nil then
+    for Method in Result do
+      FUndoStack.ForgetCreatedHandler(Method);
+  NotifyEdited;
 end;
 
 function TFormDesigner.DesignedFields: TArray<TFieldEntry>;

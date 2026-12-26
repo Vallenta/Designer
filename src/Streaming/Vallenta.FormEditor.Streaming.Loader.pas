@@ -92,7 +92,6 @@ type
     FPendingUnknownClass: string;
     FUnknownClasses: TStringList;
     FUnreadProperties: TList<TUnreadProperty>;
-    FCurrentComponent: string;
     FPreserved: TPreservedModel;
     FClassIndex: TDfmClassIndex;
     FFrames: TFrameInstances;
@@ -632,9 +631,6 @@ procedure TFormLoader.HandleSetName(Reader: TReader; Component: TComponent;
   var Name: string);
 begin
   KeepExplicitBounds(Component);
-  // Properties precede nested components in every block, so the component
-  // named last is the one whose properties are being read.
-  FCurrentComponent := Name;
 end;
 
 procedure TFormLoader.HandleClassClash(const AName: string; AByInstance: Boolean;
@@ -921,7 +917,9 @@ begin
     FPendingUnknownClass := '';
     Exit;
   end;
-  Unread.ComponentName := FCurrentComponent;
+  Unread.ComponentName := TDesignReader(Reader).ComponentName;
+  if Unread.ComponentName = '' then
+    Unread.ComponentName := FRootObjectName;
   Unread.PropertyName := TDesignReader(Reader).PropName;
   if Unread.PropertyName = '' then
   begin
@@ -1295,7 +1293,6 @@ begin
   if FRootObjectName <> '' then
     ARoot.Name := FRootObjectName;
 
-  FCurrentComponent := FRootObjectName;
   // One bracket spans the document and every frame file read for it, so that
   // Loaded fires only after all of them streamed; a frame instance is built
   // before the host block's own property lines are read.

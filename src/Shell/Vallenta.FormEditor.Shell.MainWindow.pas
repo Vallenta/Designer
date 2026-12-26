@@ -339,6 +339,10 @@ type
     function MayClose: Boolean;
     // True while the document has unsaved changes.
     function IsDirty: Boolean;
+    // Runs TFormDesigner.ClearHandlers on the open document and refreshes the
+    // object inspector. Call only while Designer is assigned.
+    function ClearHandlers(const AMethods: TArray<string>;
+      out AReason: string): TArray<string>;
     // True when the recovery journal is behind: unsaved changes exist, they
     // differ from the last copy taken, and no gesture is in flight.
     function NeedsKeeping: Boolean;
@@ -545,6 +549,14 @@ begin
   Result := nil;
   if FDesigner <> nil then
     Result := FDesigner.ComponentHandlers(AComponent);
+end;
+
+function TMainDesignerForm.ClearHandlers(const AMethods: TArray<string>;
+  out AReason: string): TArray<string>;
+begin
+  Result := FDesigner.ClearHandlers(AMethods, AReason);
+  if (Length(Result) > 0) and (FInspector <> nil) then
+    FInspector.RefreshRows;
 end;
 
 procedure TMainDesignerForm.StepUndone(Sender: TObject;

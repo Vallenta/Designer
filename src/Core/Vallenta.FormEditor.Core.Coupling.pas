@@ -108,6 +108,14 @@ type
     Handler: string;
   end;
 
+  // One event assignment in a form file: the name of the component, the event
+  // property and the handler method. Component is empty for an unnamed block.
+  TWrittenHandler = record
+    Component: string;
+    Event: string;
+    Method: string;
+  end;
+
   // Applies an answered rename to the document. False when the rename could
   // not be applied here - no designer, a missing target, or a name now taken;
   // the recorded history step is then dropped.
@@ -380,6 +388,12 @@ function PatternHandlerRenames(AComponent: TComponent;
 // Wire form of the rename pairs, as one JSON array.
 function MethodRenamesJson(const AMethods: TArray<TMethodRename>): string;
 
+// Wire form of the event assignments, as one JSON array of objects.
+function WrittenHandlersJson(const AHandlers: TArray<TWrittenHandler>): string;
+
+// Wire form of a list of names, as one JSON array of strings.
+function NamesJson(const ANames: TArray<string>): string;
+
 implementation
 
 uses
@@ -587,7 +601,28 @@ begin
   end;
 end;
 
-// Wire form of a list of names, as one JSON array of strings.
+function WrittenHandlersJson(const AHandlers: TArray<TWrittenHandler>): string;
+var
+  List: TJSONArray;
+  Item: TJSONObject;
+  Handler: TWrittenHandler;
+begin
+  List := TJSONArray.Create;
+  try
+    for Handler in AHandlers do
+    begin
+      Item := TJSONObject.Create;
+      Item.AddPair(ComponentField, Handler.Component);
+      Item.AddPair(EventPropertyField, Handler.Event);
+      Item.AddPair(MethodField, Handler.Method);
+      List.AddElement(Item);
+    end;
+    Result := List.ToJSON;
+  finally
+    List.Free;
+  end;
+end;
+
 function NamesJson(const ANames: TArray<string>): string;
 var
   List: TJSONArray;
